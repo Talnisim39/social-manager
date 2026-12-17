@@ -1,0 +1,823 @@
+/* מנהל הסושיאל: אפליקציית ווב לאייפון שמפרסמת דרך Zernio API v2 */
+'use strict';
+
+const API = 'https://api.zernio.com/v2';
+const KEY_STORE = 'sm_api_key';
+const DEMO_STORE = 'sm_demo';
+
+/* ---------- Platforms ---------- */
+const P = {
+  instagram: { name: 'אינסטגרם', color: '#d62976', svg: '<svg viewBox="0 0 24 24"><path d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7zm5 3.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM17.3 5.4a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></svg>' },
+  tiktok: { name: 'טיקטוק', color: '#25f4ee', svg: '<svg viewBox="0 0 24 24"><path d="M16.5 2c.3 2.3 1.7 3.9 4 4.1v3.2c-1.5.1-2.8-.4-4-1.2v6.6c0 3.9-3 6.3-6.2 6.3A6.2 6.2 0 0 1 4 14.8c0-3.8 3.2-6.6 7.1-6.1v3.4c-1.8-.4-3.6.7-3.6 2.6 0 1.6 1.3 2.8 2.8 2.8 1.6 0 2.8-1.1 2.8-3.1V2h3.4z"/></svg>' },
+  youtube: { name: 'יוטיוב', color: '#ff0000', svg: '<svg viewBox="0 0 24 24"><path d="M22 7.2a3 3 0 0 0-2.1-2.1C18 4.6 12 4.6 12 4.6s-6 0-7.9.5A3 3 0 0 0 2 7.2 31 31 0 0 0 1.6 12c0 1.6.1 3.2.4 4.8a3 3 0 0 0 2.1 2.1c1.9.5 7.9.5 7.9.5s6 0 7.9-.5a3 3 0 0 0 2.1-2.1c.3-1.6.4-3.2.4-4.8s-.1-3.2-.4-4.8zM10 15.1V8.9l5.2 3.1L10 15.1z"/></svg>' },
+  facebook: { name: 'פייסבוק', color: '#1877f2', svg: '<svg viewBox="0 0 24 24"><path d="M14 8.5V6.8c0-.8.5-1 .9-1h2.5V2.1L14 2c-3.7 0-4.5 2.7-4.5 4.5v2H7.3v3.9h2.2V22H14v-9.6h3l.4-3.9H14z"/></svg>' },
+  linkedin: { name: 'לינקדאין', color: '#0a66c2', svg: '<svg viewBox="0 0 24 24"><path d="M3.5 8.5h3.8V21H3.5V8.5zM5.4 2.5a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4zM9.6 8.5h3.6v1.7h.1c.5-.9 1.8-2 3.6-2 3.9 0 4.6 2.5 4.6 5.8V21h-3.8v-6.2c0-1.5 0-3.4-2.1-3.4s-2.4 1.6-2.4 3.3V21H9.6V8.5z"/></svg>' },
+  twitter: { name: 'X', color: '#d9d9d9', svg: '<svg viewBox="0 0 24 24"><path d="M17.8 3h3.1l-6.8 7.7L22 21h-6.2l-4.9-6.3L5.3 21H2.2l7.2-8.3L1.8 3h6.4l4.4 5.8L17.8 3zm-1.1 16.2h1.7L7.3 4.7H5.5l11.2 14.5z"/></svg>' },
+  threads: { name: 'Threads', color: '#d9d9d9', svg: '<svg viewBox="0 0 24 24"><text x="12" y="17.5" text-anchor="middle" font-size="17" font-weight="700" font-family="Arial">@</text></svg>' },
+  pinterest: { name: 'פינטרסט', color: '#e60023', svg: '<svg viewBox="0 0 24 24"><text x="12" y="18" text-anchor="middle" font-size="18" font-weight="900" font-family="Arial">P</text></svg>' },
+  bluesky: { name: 'Bluesky', color: '#1185fe', svg: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg>' },
+};
+const VIDEO_PLATFORMS = ['instagram', 'tiktok', 'youtube', 'facebook', 'linkedin'];
+const pinfo = (p) => P[p] || { name: p, color: '#888', svg: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg>' };
+const badge = (p, sm) => `<span class="pbadge${sm ? ' sm' : ''}" style="--pc:${pinfo(p).color}" title="${pinfo(p).name}">${pinfo(p).svg}</span>`;
+
+/* ---------- Helpers ---------- */
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const isoZ = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+const nf = new Intl.NumberFormat('he-IL', { notation: 'compact', maximumFractionDigits: 1 });
+const fmtNum = (n) => (n == null ? '–' : nf.format(n));
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+const fmtDay = (iso) => new Date(iso).toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'short' });
+const postWhen = (p) => p.scheduledFor || p.platforms?.find((x) => x.publishedAt)?.publishedAt || p.createdAt;
+
+function toast(msg, ms = 2600) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+
+const STATUS = {
+  draft: ['טיוטה', ''], pending_approval: ['ממתין לאישור', 'warn'], scheduled: ['מתוזמן', 'info'],
+  publishing: ['מתפרסם', 'warn'], published: ['פורסם', 'good'], partial: ['חלקי', 'warn'],
+  failed: ['נכשל', 'bad'], cancelled: ['בוטל', ''],
+};
+const ICON = {
+  film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>',
+  text: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h9"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-9.3-9.2C1.5 7.6 3.6 4.5 7 4.5c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.4 0 5.5 3.1 4.3 6.3C19.5 15.4 12 20 12 20z"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+};
+
+const statusPill = (s) => { const [l, c] = STATUS[s] || [s, '']; return `<span class="pill ${c}">${esc(l)}</span>`; };
+
+/* ---------- State ---------- */
+const state = {
+  key: localStorage.getItem(KEY_STORE) || '',
+  demo: localStorage.getItem(DEMO_STORE) === '1',
+  accounts: [],
+  file: null,
+  fileUrl: null,
+  selected: new Set(),
+  when: 'now',
+  tiktokPrivacy: {},
+  calMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  calSelected: ymd(new Date()),
+  calPosts: [],
+  statsDays: 30,
+};
+
+/* ---------- API ---------- */
+class ApiError extends Error {
+  constructor(status, body) {
+    const e = body?.error || {};
+    super(e.message || `שגיאה ${status}`);
+    this.status = status; this.code = e.code; this.body = body;
+  }
+}
+
+async function api(path, { method = 'GET', body, idem = false, query } = {}) {
+  if (state.demo) return demoApi(path, { method, body, query });
+  const url = new URL(API + path);
+  if (query) Object.entries(query).forEach(([k, v]) => v != null && v !== '' && url.searchParams.set(k, v));
+  const headers = { Authorization: `Bearer ${state.key}` };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (idem) headers['Idempotency-Key'] = typeof idem === 'string' ? idem : uuid();
+  let res;
+  try {
+    res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) {
+    throw new ApiError(0, { error: { message: 'אין חיבור ל-Zernio. בדקו את האינטרנט ונסו שוב.' } });
+  }
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+  if (!res.ok) throw new ApiError(res.status, data);
+  return data;
+}
+
+async function listAll(path, query, maxPages = 5) {
+  let out = [], cursor;
+  for (let i = 0; i < maxPages; i++) {
+    const r = await api(path, { query: { ...query, cursor } });
+    out = out.concat(r.data || []);
+    if (!r.pagination?.hasMore || !r.pagination?.nextCursor) break;
+    cursor = r.pagination.nextCursor;
+  }
+  return out;
+}
+
+function friendlyError(e) {
+  if (e.status === 401) return 'המפתח לא תקין או שבוטל. כדאי להחליף אותו בהגדרות.';
+  if (e.code === 'duplicate_content') return 'Zernio חסמה את הפוסט כי אותו תוכן כבר עלה לאותו חשבון ב-24 השעות האחרונות.';
+  if (e.code === 'rate_limited' || e.status === 429) return 'יותר מדי בקשות. נסו שוב בעוד דקה.';
+  return e.message || 'משהו השתבש';
+}
+
+/* ---------- Upload ---------- */
+function guessType(file) {
+  if (file.type) return file.type;
+  const ext = file.name.split('.').pop().toLowerCase();
+  return { mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', webp: 'image/webp', gif: 'image/gif' }[ext] || 'application/octet-stream';
+}
+
+function putWithProgress(url, file, contentType, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error('ההעלאה לאחסון נכשלה (' + xhr.status + ')')));
+    xhr.onerror = () => reject(new Error('ההעלאה נקטעה. בדקו את החיבור ונסו שוב.'));
+    xhr.send(file);
+  });
+}
+
+async function uploadMedia(file, onProgress) {
+  const contentType = guessType(file);
+  if (state.demo) {
+    for (let i = 1; i <= 20; i++) { await sleep(70); onProgress(i / 20); }
+    return { url: state.fileUrl, type: contentType.startsWith('video') ? 'video' : 'image' };
+  }
+  const name = file.name || (contentType.startsWith('video') ? 'video.mov' : 'image.jpg');
+  const up = await api('/media/uploads', { method: 'POST', idem: true, body: { filename: name, contentType } });
+  await putWithProgress(up.uploadUrl, file, contentType, onProgress);
+  let done;
+  for (let i = 0; i < 6; i++) {
+    try { done = await api(`/media/uploads/${up.id}/complete`, { method: 'POST' }); break; }
+    catch (e) { if (e.status === 404 && i < 5) { await sleep(1500); continue; } throw e; }
+  }
+  return { url: done?.url || up.url, type: contentType.startsWith('video') ? 'video' : 'image' };
+}
+
+/* ---------- Navigation ---------- */
+const SCREENS = ['home', 'compose', 'calendar', 'stats', 'settings'];
+function go(name) {
+  if (!SCREENS.includes(name)) name = 'home';
+  SCREENS.forEach((s) => ($(`#screen-${s}`).hidden = s !== name));
+  $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.go === name));
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  window.scrollTo(0, 0);
+  ({ home: renderHome, compose: renderCompose, calendar: renderCalendar, stats: renderStats, settings: renderSettings })[name]();
+}
+
+function showApp(on) {
+  $('#screen-onboarding').hidden = on;
+  ['#topbar', '#main', '#tabbar'].forEach((s) => ($(s).hidden = !on));
+  $('#demo-badge').hidden = !state.demo;
+}
+
+/* ---------- Accounts ---------- */
+async function loadAccounts() {
+  state.accounts = (await listAll('/accounts', { limit: 100 }, 3)).filter((a) => a.status !== 'disconnected');
+  return state.accounts;
+}
+const accById = (id) => state.accounts.find((a) => a.id === id);
+const avatar = (a) => a.profilePicture
+  ? `<img class="avatar" src="${esc(a.profilePicture)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'avatar'}))">`
+  : '<span class="avatar"></span>';
+
+/* ---------- Home ---------- */
+async function renderHome() {
+  const accEl = $('#home-accounts'), upEl = $('#home-upcoming');
+  upEl.innerHTML = '<div class="skeleton"></div>';
+  const h = new Date().getHours();
+  $('#hello').innerHTML = h < 5 ? 'לילה <b>טוב</b>' : h < 12 ? 'בוקר <b>טוב</b>' : h < 17 ? 'צהריים <b>טובים</b>' : h < 21 ? 'ערב <b>טוב</b>' : 'לילה <b>טוב</b>';
+  $('#hello-sub').textContent = new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+  try {
+    if (!state.accounts.length) await loadAccounts();
+    accEl.innerHTML = state.accounts.length
+      ? state.accounts.map((a) => `<div class="acc-chip">${badge(a.platform)}<span>${esc(a.displayName || a.username)}</span></div>`).join('')
+      : '<div class="empty" style="width:100%">עוד אין חשבונות מחוברים. מחברים אותם במסך ההגדרות</div>';
+
+    const from = new Date(Date.now() - 30 * 864e5);
+    const [sched, pub, failed, partial] = await Promise.all([
+      api('/posts', { query: { status: 'scheduled', sort: 'scheduled-asc', limit: 50, include: 'total' } }),
+      api('/posts', { query: { status: 'published', fromDate: isoZ(from), toDate: isoZ(new Date()), limit: 1, include: 'total' } }),
+      api('/posts', { query: { status: 'failed', limit: 1, include: 'total' } }),
+      api('/posts', { query: { status: 'partial', limit: 1, include: 'total' } }),
+    ]);
+    const total = (r) => r.pagination?.total ?? r.data?.length ?? 0;
+    $('#t-scheduled').textContent = total(sched);
+    $('#t-published').textContent = total(pub);
+    $('#t-failed').textContent = total(failed) + total(partial);
+    const upcoming = (sched.data || []).slice(0, 5);
+    upEl.innerHTML = upcoming.length ? upcoming.map(postCard).join('') : '<div class="empty">אין פוסטים מתוזמנים. זה זמן טוב להעלות משהו חדש</div>';
+    bindPostActions(upEl, renderHome);
+  } catch (e) {
+    upEl.innerHTML = `<div class="empty">${esc(friendlyError(e))}</div>`;
+  }
+}
+
+/* ---------- Post card ---------- */
+function postCard(p) {
+  const m = p.mediaItems?.[0];
+  const thumbUrl = m?.thumbnail || m?.thumbnailUrl || (m?.type === 'image' ? m.url : null);
+  const thumb = thumbUrl
+    ? `<div class="thumb" style="background-image:url('${esc(thumbUrl)}')"></div>`
+    : m?.type === 'video' && m.url
+      ? `<div class="thumb"><video src="${esc(m.url)}#t=0.5" muted playsinline preload="metadata"></video></div>`
+      : `<div class="thumb">${m?.type === 'video' ? ICON.film : ICON.text}</div>`;
+  const when = postWhen(p);
+  const plats = (p.platforms || []).map((x) => {
+    const [label] = STATUS[x.status] || [x.status];
+    const link = x.platformPostUrl ? ` · <a href="${esc(x.platformPostUrl)}" target="_blank" rel="noopener">צפייה</a>` : '';
+    const err = x.error ? ` title="${esc(typeof x.error === 'string' ? x.error : x.error.message || '')}"` : '';
+    return `<span class="plat-status"${err}>${badge(x.platform, true)}${esc(label || '')}${link}</span>`;
+  }).join('');
+  const canDelete = p.status !== 'published';
+  const canRetry = p.status === 'failed' || p.status === 'partial';
+  return `<div class="post" data-id="${esc(p.id)}">
+    ${thumb}
+    <div class="post-body">
+      <div class="post-top"><span class="post-time">${when ? esc(fmtDay(when) + ' · ' + fmtTime(when)) : ''}</span>${statusPill(p.status)}</div>
+      <div class="post-text">${esc(p.content || p.title || '(בלי כיתוב)')}</div>
+      <div class="post-plats">${plats}</div>
+      ${canDelete || canRetry ? `<div class="post-actions">
+        ${canRetry ? '<button class="btn ghost sm" data-act="retry">ניסיון חוזר</button>' : ''}
+        ${canDelete ? '<button class="btn danger sm" data-act="delete">מחיקה</button>' : ''}
+      </div>` : ''}
+    </div>
+  </div>`;
+}
+
+function bindPostActions(root, refresh) {
+  root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
+    const id = b.closest('.post').dataset.id;
+    try {
+      if (b.dataset.act === 'delete') {
+        if (!confirm('למחוק את הפוסט? הוא לא יתפרסם.')) return;
+        await api(`/posts/${id}`, { method: 'DELETE' });
+        toast('הפוסט נמחק');
+      } else {
+        await api(`/posts/${id}/retries`, { method: 'POST', idem: true });
+        toast('שלחתי ניסיון חוזר');
+      }
+      refresh();
+    } catch (e) { toast(friendlyError(e), 4000); }
+  }));
+}
+
+/* ---------- Compose ---------- */
+async function renderCompose() {
+  const el = $('#compose-accounts');
+  if (!state.accounts.length) {
+    el.innerHTML = '<div class="skeleton" style="height:64px"></div>';
+    try { await loadAccounts(); } catch (e) { el.innerHTML = `<div class="empty">${esc(friendlyError(e))}</div>`; return; }
+  }
+  if (!state.accounts.length) {
+    el.innerHTML = '<div class="empty">עוד אין חשבונות מחוברים. <button class="link" data-go="settings">לחיבור חשבון</button></div>';
+    el.querySelector('[data-go]').onclick = () => go('settings');
+    return;
+  }
+  const sorted = [...state.accounts].sort((a, b) => VIDEO_PLATFORMS.indexOf(a.platform) - VIDEO_PLATFORMS.indexOf(b.platform));
+  el.innerHTML = sorted.map((a) => `
+    <button class="acc-opt${state.selected.has(a.id) ? ' on' : ''}" data-id="${esc(a.id)}">
+      ${badge(a.platform)}
+      <span class="meta"><b>${esc(pinfo(a.platform).name)}</b><small dir="ltr">@${esc(a.username || a.displayName || '')}</small></span>
+      <span class="check">${ICON.check}</span>
+    </button>`).join('');
+  el.querySelectorAll('.acc-opt').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.id;
+    state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
+    b.classList.toggle('on');
+    renderPlatformOptions();
+  }));
+  renderPlatformOptions();
+}
+
+const sw = (id, checked) => `<label class="switch"><input type="checkbox" id="${id}"${checked ? ' checked' : ''}><i></i></label>`;
+
+async function renderPlatformOptions() {
+  const box = $('#platform-options');
+  const prev = collectOptionValues();
+  const chosen = [...state.selected].map(accById).filter(Boolean);
+  box.innerHTML = chosen.map((a) => {
+    const id = a.id, p = a.platform;
+    let body = '';
+    if (p === 'instagram') body = `
+      <div class="row"><span>Trial Reel <small class="muted">(מוצג קודם ללא-עוקבים)</small></span>${sw(`o-${id}-trial`)}</div>
+      <label class="field" data-show="o-${id}-trial" hidden><span>מתי להעביר לעוקבים?</span>
+        <select id="o-${id}-grad"><option value="SS_PERFORMANCE">אוטומטית, אם הביצועים טובים</option><option value="MANUAL">ידנית, אני אחליט</option></select></label>
+      <label class="field"><span>תגובה ראשונה (לא חובה)</span><input id="o-${id}-fc" placeholder="למשל: הלינק בביו"></label>`;
+    if (p === 'tiktok') body = `
+      <label class="field"><span>מי יכול לצפות?</span><select id="o-${id}-privacy">${tiktokPrivacyOptions(id)}</select></label>
+      <div class="row"><span>לאפשר תגובות</span>${sw(`o-${id}-comment`, true)}</div>
+      <div class="row"><span>לאפשר דואט וסטיץ'</span>${sw(`o-${id}-duet`, true)}</div>
+      <div class="row"><span>תוכן שנוצר ב-AI</span>${sw(`o-${id}-ai`)}</div>
+      <div class="row"><span class="small">אני מאשר/ת שהתוכן מתאים להנחיות הקהילה של TikTok ולתנאי השימוש במוזיקה</span>${sw(`o-${id}-consent`)}</div>`;
+    if (p === 'youtube') body = `
+      <label class="field"><span>כותרת ליוטיוב</span><input id="o-${id}-title" maxlength="100" placeholder="אם ריק, נלקחת השורה הראשונה של הכיתוב"></label>
+      <label class="field"><span>חשיפה</span><select id="o-${id}-vis"><option value="public">ציבורי</option><option value="unlisted">לא רשום</option><option value="private">פרטי</option></select></label>`;
+    if (p === 'facebook') body = `
+      <div class="row"><span>להעלות כ-Reel</span>${sw(`o-${id}-reel`, true)}</div>`;
+    return `<div class="popt" data-acc="${esc(id)}">
+      <div class="popt-head">${badge(p)}<span>${esc(pinfo(p).name)}</span></div>
+      ${body}
+      <div class="row"><span>כיתוב שונה לרשת הזו</span>${sw(`o-${id}-custom`)}</div>
+      <label class="field" data-show="o-${id}-custom" hidden><textarea id="o-${id}-cc" rows="3"></textarea></label>
+    </div>`;
+  }).join('');
+  restoreOptionValues(prev);
+  box.querySelectorAll('[data-show]').forEach((f) => {
+    const t = document.getElementById(f.dataset.show);
+    const upd = () => (f.hidden = !t.checked);
+    t.addEventListener('change', upd); upd();
+  });
+  // Load TikTok privacy levels for newly selected TikTok accounts
+  for (const a of chosen.filter((x) => x.platform === 'tiktok' && !state.tiktokPrivacy[x.id])) {
+    try {
+      const r = await api(`/accounts/${a.id}/publishing-limits`);
+      if (r?.privacyLevels?.length) {
+        state.tiktokPrivacy[a.id] = r.privacyLevels;
+        const sel = document.getElementById(`o-${a.id}-privacy`);
+        if (sel) { const v = sel.value; sel.innerHTML = tiktokPrivacyOptions(a.id); if ([...sel.options].some((o) => o.value === v)) sel.value = v; }
+      }
+    } catch { /* keep defaults */ }
+  }
+}
+
+const TT_LABELS = { PUBLIC_TO_EVERYONE: 'כולם', MUTUAL_FOLLOW_FRIENDS: 'חברים', FOLLOWER_OF_CREATOR: 'עוקבים', SELF_ONLY: 'רק אני' };
+function tiktokPrivacyOptions(id) {
+  const levels = state.tiktokPrivacy[id] || Object.keys(TT_LABELS).map((v) => ({ value: v }));
+  return levels.map((l) => `<option value="${esc(l.value)}">${esc(TT_LABELS[l.value] || l.label || l.value)}</option>`).join('');
+}
+
+function collectOptionValues() {
+  const vals = {};
+  $$('#platform-options input, #platform-options select, #platform-options textarea').forEach((i) => (vals[i.id] = i.type === 'checkbox' ? i.checked : i.value));
+  return vals;
+}
+function restoreOptionValues(vals) {
+  Object.entries(vals).forEach(([id, v]) => {
+    const i = document.getElementById(id);
+    if (!i) return;
+    if (i.type === 'checkbox') i.checked = v; else i.value = v;
+  });
+}
+const optVal = (id) => { const i = document.getElementById(id); return i ? (i.type === 'checkbox' ? i.checked : i.value.trim()) : undefined; };
+
+function setMedia(file) {
+  if (state.fileUrl && !state.demo) URL.revokeObjectURL(state.fileUrl); // demo posts keep pointing at the local file
+  state.file = file;
+  state.fileUrl = file ? URL.createObjectURL(file) : null;
+  const isVideo = file && guessType(file).startsWith('video');
+  $('#media-empty').hidden = !!file;
+  $('#media-video').hidden = !isVideo;
+  $('#media-img').hidden = !file || isVideo;
+  $('#media-clear').hidden = !file;
+  if (isVideo) $('#media-video').src = state.fileUrl; else $('#media-video').removeAttribute('src');
+  if (file && !isVideo) $('#media-img').src = state.fileUrl;
+}
+
+function buildPost(media) {
+  const content = $('#caption').value.trim();
+  const platforms = [...state.selected].map(accById).filter(Boolean).map((a) => {
+    const id = a.id, o = {};
+    const dest = { platform: a.platform, accountId: id };
+    if (a.platform === 'instagram') {
+      if (optVal(`o-${id}-trial`)) o.trialParams = { graduationStrategy: optVal(`o-${id}-grad`) || 'SS_PERFORMANCE' };
+      if (optVal(`o-${id}-fc`)) o.firstComment = optVal(`o-${id}-fc`);
+    }
+    if (a.platform === 'tiktok') {
+      o.privacyLevel = optVal(`o-${id}-privacy`) || 'PUBLIC_TO_EVERYONE';
+      o.allowComment = !!optVal(`o-${id}-comment`);
+      o.allowDuet = !!optVal(`o-${id}-duet`);
+      o.allowStitch = !!optVal(`o-${id}-duet`);
+      o.videoMadeWithAi = !!optVal(`o-${id}-ai`);
+      o.contentPreviewConfirmed = true;
+      o.expressConsentGiven = true;
+      o.commercialContentType = 'none';
+    }
+    if (a.platform === 'youtube') {
+      const t = optVal(`o-${id}-title`) || (content.split('\n')[0] || 'סרטון חדש').slice(0, 100);
+      o.title = t; o.visibility = optVal(`o-${id}-vis`) || 'public';
+    }
+    if (a.platform === 'facebook' && media?.type === 'video' && optVal(`o-${id}-reel`)) o.contentType = 'reel';
+    if (Object.keys(o).length) dest.platformOptions = o;
+    if (optVal(`o-${id}-custom`) && optVal(`o-${id}-cc`)) dest.customContent = optVal(`o-${id}-cc`);
+    return dest;
+  });
+  const body = { content, platforms, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  if (media) body.mediaItems = [{ type: media.type, url: media.url }];
+  if (state.when === 'now') body.publishNow = true;
+  else if (state.when === 'schedule') body.scheduledFor = isoZ(new Date($('#when-input').value));
+  else body.isDraft = true;
+  return body;
+}
+
+function validateCompose() {
+  const chosen = [...state.selected].map(accById).filter(Boolean);
+  if (!chosen.length) return 'בחרו לפחות רשת אחת.';
+  const caption = $('#caption').value.trim();
+  if (!state.file && !caption) return 'צריך סרטון, תמונה או כיתוב.';
+  const needsMedia = chosen.filter((a) => ['instagram', 'tiktok', 'youtube'].includes(a.platform));
+  if (!state.file && needsMedia.length) return `${needsMedia.map((a) => pinfo(a.platform).name).join(', ')} דורשים סרטון או תמונה.`;
+  if (state.file && !guessType(state.file).startsWith('video') && chosen.some((a) => a.platform === 'youtube')) return 'ליוטיוב אפשר להעלות רק סרטון.';
+  const tt = chosen.find((a) => a.platform === 'tiktok');
+  if (tt && !optVal(`o-${tt.id}-consent`)) return 'בטיקטוק צריך לסמן את האישור על הנחיות הקהילה.';
+  if (state.when === 'schedule') {
+    const v = $('#when-input').value;
+    if (!v) return 'בחרו תאריך ושעה לתזמון.';
+    if (new Date(v) < new Date(Date.now() + 60e3)) return 'זמן התזמון צריך להיות בעתיד.';
+  }
+  return null;
+}
+
+/* Progress sheet */
+function sheetOpen(title, steps) {
+  $('#sheet-title').textContent = title;
+  $('#steps').innerHTML = steps.map((s, i) => `<li data-i="${i}">${esc(s)}</li>`).join('');
+  $('#bar-fill').style.width = '0%';
+  $('#sheet-result').innerHTML = '';
+  $('#sheet-close').hidden = true;
+  $('#sheet').hidden = false;
+}
+function sheetStep(i, cls) {
+  $$('#steps li').forEach((li) => {
+    const n = +li.dataset.i;
+    if (n < i) li.className = 'done';
+    else if (n === i) li.className = cls || 'doing';
+  });
+}
+const sheetBar = (f) => ($('#bar-fill').style.width = Math.round(f * 100) + '%');
+
+async function submitPost() {
+  const err = validateCompose();
+  $('#compose-error').hidden = !err;
+  if (err) { $('#compose-error').textContent = err; return; }
+  $('#submit').disabled = true;
+
+  const steps = [];
+  if (state.file) steps.push('מעלה את הקובץ', 'מאשר את הקובץ');
+  steps.push(state.when === 'now' ? 'שולח לרשתות' : state.when === 'schedule' ? 'מתזמן' : 'שומר טיוטה');
+  if (state.when === 'now') steps.push('מחכה שהרשתות יאשרו');
+  sheetOpen(state.when === 'now' ? 'מפרסם...' : 'שומר...', steps);
+
+  let s = 0;
+  try {
+    let media = null;
+    if (state.file) {
+      sheetStep(s);
+      media = await uploadMedia(state.file, (f) => { sheetBar(f * 0.85); $('#steps li[data-i="0"]').textContent = `מעלה את הקובץ ${Math.round(f * 100)}%`; if (f >= 1) sheetStep(1); });
+      s = 2;
+    }
+    sheetStep(s); sheetBar(0.9);
+    const post = await api('/posts', { method: 'POST', idem: true, body: buildPost(media) });
+    s++;
+    let final = post;
+    if (state.when === 'now') {
+      sheetStep(s);
+      final = await waitForPublish(post);
+    }
+    sheetStep(steps.length); sheetBar(1);
+    showResult(final);
+    resetCompose();
+  } catch (e) {
+    sheetStep(s, 'fail');
+    $('#sheet-title').textContent = 'הפרסום לא הצליח';
+    $('#sheet-result').innerHTML = `<p class="error">${esc(friendlyError(e))}</p>`;
+    $('#sheet-close').hidden = false;
+  } finally {
+    $('#submit').disabled = false;
+  }
+}
+
+async function waitForPublish(post) {
+  const deadline = Date.now() + 4 * 60e3;
+  while (Date.now() < deadline) {
+    await sleep(3000);
+    try {
+      const job = await api(`/jobs/job_post_${post.id}`);
+      if (job?.progress?.total) sheetBar(0.9 + 0.1 * (job.progress.done / job.progress.total));
+      if (job.status === 'succeeded' || job.status === 'failed') break;
+    } catch {
+      const p = await api(`/posts/${post.id}`);
+      if (!['publishing', 'scheduled'].includes(p.status)) return p;
+    }
+  }
+  return api(`/posts/${post.id}`);
+}
+
+function showResult(p) {
+  const okCount = (p.platforms || []).filter((x) => ['published', 'scheduled'].includes(x.status)).length;
+  const titles = { published: 'עלה לכל הרשתות', scheduled: 'מתוזמן', draft: 'נשמר כטיוטה', partial: 'עלה חלקית', failed: 'הפרסום נכשל', publishing: 'עדיין מתפרסם...' };
+  $('#sheet-title').textContent = titles[p.status] || 'בוצע';
+  $('#sheet-result').innerHTML = (p.platforms || []).map((x) => `
+    <div class="result-row">${badge(x.platform)}<span>${esc(pinfo(x.platform).name)}</span>${statusPill(x.status)}
+      ${x.platformPostUrl ? `<a href="${esc(x.platformPostUrl)}" target="_blank" rel="noopener">לפוסט ↗</a>` : ''}</div>
+    ${x.error ? `<p class="error">${esc(typeof x.error === 'string' ? x.error : x.error.message || '')}</p>` : ''}`).join('')
+    + (p.status === 'publishing' ? '<p class="muted small">הרשתות עוד מעבדות את הסרטון. אפשר לסגור, והסטטוס יתעדכן ביומן.</p>' : '')
+    + (p.status === 'scheduled' && p.scheduledFor ? `<p class="muted">יתפרסם ב-${esc(fmtDay(p.scheduledFor))} בשעה ${esc(fmtTime(p.scheduledFor))}</p>` : '');
+  $('#sheet-close').hidden = false;
+  if (okCount) state.accountsDirty = true;
+}
+
+function resetCompose() {
+  setMedia(null);
+  $('#media-input').value = '';
+  $('#caption').value = ''; $('#cap-count').textContent = '0';
+  state.selected.clear();
+  $('#platform-options').innerHTML = '';
+  $$('#compose-accounts .acc-opt').forEach((b) => b.classList.remove('on'));
+}
+
+/* ---------- Calendar ---------- */
+const HEB_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+
+async function renderCalendar() {
+  const m = state.calMonth;
+  $('#cal-title').textContent = `${HEB_MONTHS[m.getMonth()]} ${m.getFullYear()}`;
+  drawGrid();
+  $('#cal-day-list').innerHTML = '<div class="skeleton"></div>';
+  try {
+    const from = new Date(m.getFullYear(), m.getMonth(), 1);
+    const to = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+    state.calPosts = await listAll('/posts', { fromDate: isoZ(from), toDate: isoZ(to), limit: 100, sort: 'scheduled-asc' }, 5);
+  } catch (e) {
+    state.calPosts = [];
+    $('#cal-day-list').innerHTML = `<div class="empty">${esc(friendlyError(e))}</div>`;
+    return;
+  }
+  drawGrid();
+  drawDay();
+}
+
+function postsByDay() {
+  const map = {};
+  state.calPosts.forEach((p) => { const w = postWhen(p); if (!w) return; const k = ymd(new Date(w)); (map[k] = map[k] || []).push(p); });
+  return map;
+}
+
+function drawGrid() {
+  const m = state.calMonth, map = postsByDay();
+  const start = new Date(m.getFullYear(), m.getMonth(), 1 - m.getDay());
+  const today = ymd(new Date());
+  let html = '';
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    if (i >= 35 && d.getMonth() !== m.getMonth()) break;
+    const k = ymd(d);
+    const plats = [...new Set((map[k] || []).flatMap((p) => (p.platforms || []).map((x) => x.platform)))].slice(0, 6);
+    html += `<button class="day${d.getMonth() !== m.getMonth() ? ' out' : ''}${k === today ? ' today' : ''}${k === state.calSelected ? ' sel' : ''}" data-k="${k}">
+      ${d.getDate()}<span class="dots">${plats.map((p) => `<i style="background:${pinfo(p).color};color:${pinfo(p).color}"></i>`).join('')}</span></button>`;
+  }
+  $('#cal-grid').innerHTML = html;
+  $$('#cal-grid .day').forEach((b) => b.addEventListener('click', () => { state.calSelected = b.dataset.k; drawGrid(); drawDay(); }));
+}
+
+function drawDay() {
+  const k = state.calSelected;
+  const [y, mo, d] = k.split('-').map(Number);
+  $('#cal-day-title').textContent = new Date(y, mo - 1, d).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+  const list = (postsByDay()[k] || []).sort((a, b) => new Date(postWhen(a)) - new Date(postWhen(b)));
+  const el = $('#cal-day-list');
+  el.innerHTML = list.length ? list.map(postCard).join('') : '<div class="empty">אין פוסטים ביום הזה</div>';
+  bindPostActions(el, renderCalendar);
+}
+
+/* ---------- Stats ---------- */
+async function renderStats() {
+  const body = $('#stats-body');
+  body.innerHTML = '<div class="skeleton" style="margin-top:16px"></div><div class="skeleton" style="margin-top:10px"></div>';
+  const to = new Date(), from = new Date(Date.now() - (state.statsDays - 1) * 864e5);
+  let rows;
+  try {
+    rows = await listAll('/metrics/posts', {
+      fromDate: ymd(from), toDate: ymd(to), include: 'post', limit: 100, sort: 'views-desc',
+      metrics: 'views,impressions,likes,comments,shares,saves',
+    }, 3);
+  } catch (e) {
+    body.innerHTML = e.status === 403 || e.code === 'feature_not_available'
+      ? '<div class="note">הנתונים דורשים את תוסף האנליטיקה (Analytics add-on) בחשבון Zernio. אחרי שמפעילים אותו, הנתונים יופיעו כאן.</div>'
+      : `<div class="empty" style="margin-top:16px">${esc(friendlyError(e))}</div>`;
+    return;
+  }
+  const sum = (k) => rows.reduce((s, r) => s + (r.metrics?.[k] || 0), 0);
+  const views = sum('views') || sum('impressions');
+  const byPlat = {};
+  rows.forEach((r) => (byPlat[r.platform] = (byPlat[r.platform] || 0) + (r.metrics?.views || r.metrics?.impressions || 0)));
+  const platRows = Object.entries(byPlat).sort((a, b) => b[1] - a[1]);
+  const max = Math.max(1, ...platRows.map((x) => x[1]));
+  const top = rows.filter((r) => r.metrics?.views || r.metrics?.impressions).slice(0, 5);
+
+  body.innerHTML = `
+    <div class="stat-tiles">
+      <div class="tile"><div class="tile-num">${fmtNum(views)}</div><div class="tile-label">צפיות</div></div>
+      <div class="tile"><div class="tile-num">${fmtNum(sum('likes'))}</div><div class="tile-label">לייקים</div></div>
+      <div class="tile"><div class="tile-num">${fmtNum(sum('comments'))}</div><div class="tile-label">תגובות</div></div>
+      <div class="tile"><div class="tile-num">${fmtNum(sum('shares') + sum('saves'))}</div><div class="tile-label">שיתופים</div></div>
+    </div>
+    <h3 class="section-title">צפיות לפי רשת</h3>
+    ${platRows.length ? `<div class="bars" role="table" aria-label="צפיות לפי רשת">
+      ${platRows.map(([p, v]) => `<div class="bar-row" role="row">
+        <span class="bar-label" role="cell">${badge(p, true)}${esc(pinfo(p).name)}</span>
+        <span class="bar-track" role="cell" title="${esc(pinfo(p).name)}: ${v.toLocaleString('he-IL')} צפיות">
+          <span class="bar-fillx" style="display:block;width:${Math.max(2, (v / max) * 78)}%"></span>
+          <span class="bar-val" style="inset-inline-start:${Math.max(2, (v / max) * 78)}%">${fmtNum(v)}</span>
+        </span></div>`).join('')}
+    </div>` : '<div class="empty">אין עדיין נתונים לתקופה הזו</div>'}
+    <h3 class="section-title">הסרטונים החזקים</h3>
+    <div class="post-list">${top.length ? top.map((r) => {
+      const t = r.post?.thumbnailUrl || r.post?.mediaItems?.[0]?.thumbnail;
+      return `<div class="post top-post">
+        <div class="thumb" ${t ? `style="background-image:url('${esc(t)}')"` : ''}>${t ? '' : ICON.film}</div>
+        <div class="post-body">
+          <div class="post-top"><span class="plat-status">${badge(r.platform, true)}${esc(pinfo(r.platform).name)}</span>
+            ${r.platformPostUrl ? `<a class="link small" href="${esc(r.platformPostUrl)}" target="_blank" rel="noopener">צפייה ↗</a>` : ''}</div>
+          <div class="post-text">${esc(r.post?.content || '')}</div>
+          <div class="metric-line"><span>${ICON.eye}<span class="num">${fmtNum(r.metrics.views ?? r.metrics.impressions)}</span></span><span>${ICON.heart}<span class="num">${fmtNum(r.metrics.likes)}</span></span><span>${ICON.chat}<span class="num">${fmtNum(r.metrics.comments)}</span></span></div>
+        </div></div>`;
+    }).join('') : '<div class="empty">אין עדיין נתונים</div>'}</div>`;
+}
+
+/* ---------- Settings ---------- */
+const CONNECTABLE = ['instagram', 'tiktok', 'youtube', 'facebook', 'linkedin', 'twitter', 'threads', 'pinterest', 'bluesky'];
+
+async function renderSettings() {
+  $('#key-status').textContent = state.demo ? 'מצב הדגמה' : 'מחובר ✓';
+  const el = $('#settings-accounts');
+  el.innerHTML = '<div class="list-item muted">טוען...</div>';
+  try {
+    await loadAccounts();
+    el.innerHTML = state.accounts.length ? state.accounts.map((a) => `
+      <div class="list-item">${avatar(a)}${badge(a.platform, true)}
+        <span><b>${esc(a.displayName || a.username)}</b><br><small class="muted" dir="ltr">@${esc(a.username || '')}</small></span>
+        ${a.platformStatus && a.platformStatus !== 'active' ? '<span class="pill bad">דורש חיבור מחדש</span>' : '<span class="pill good">פעיל</span>'}
+      </div>`).join('') : '<div class="list-item muted">אין חשבונות מחוברים עדיין</div>';
+  } catch (e) { el.innerHTML = `<div class="list-item error">${esc(friendlyError(e))}</div>`; }
+
+  $('#connect-grid').innerHTML = CONNECTABLE.map((p) => `<button data-p="${p}">${badge(p)}<span>${esc(pinfo(p).name)}</span></button>`).join('');
+  $$('#connect-grid button').forEach((b) => b.addEventListener('click', () => connectPlatform(b.dataset.p)));
+}
+
+async function connectPlatform(platform) {
+  if (state.demo) { toast('במצב הדגמה אי אפשר לחבר חשבון'); return; }
+  try {
+    toast('פותח את החיבור...');
+    let profiles = (await api('/profiles', { query: { limit: 50 } })).data || [];
+    let profile = profiles.find((p) => p.isDefault) || profiles[0];
+    if (!profile) profile = await api('/profiles', { method: 'POST', idem: true, body: { name: 'מנהל הסושיאל' } });
+    const redirectUrl = location.href.split('#')[0] + '#settings';
+    const c = await api('/connections', { method: 'POST', body: { platform, profileId: profile.id, redirectUrl } });
+    if (c.authUrl) location.href = c.authUrl;
+    else { toast('החשבון חובר'); state.accounts = []; renderSettings(); }
+  } catch (e) { toast(friendlyError(e), 4500); }
+}
+
+/* ---------- Auth ---------- */
+async function saveKey() {
+  const k = $('#key-input').value.trim();
+  const err = $('#key-error');
+  err.hidden = true;
+  if (!/^sk_\S{20,}$/.test(k)) { err.textContent = 'המפתח צריך להתחיל ב-sk_'; err.hidden = false; return; }
+  $('#key-save').disabled = true; $('#key-save').textContent = 'בודק...';
+  state.key = k; state.demo = false;
+  try {
+    await api('/auth/verify');
+    localStorage.setItem(KEY_STORE, k); localStorage.removeItem(DEMO_STORE);
+    start();
+  } catch (e) {
+    state.key = '';
+    err.textContent = e.status === 401 ? 'המפתח לא התקבל. בדקו שהעתקתם אותו במלואו.' : friendlyError(e);
+    err.hidden = false;
+  } finally {
+    $('#key-save').disabled = false; $('#key-save').textContent = 'התחברות';
+  }
+}
+
+function logout() {
+  if (!confirm(state.demo ? 'לצאת ממצב ההדגמה?' : 'להתנתק? המפתח יימחק מהמכשיר.')) return;
+  localStorage.removeItem(KEY_STORE); localStorage.removeItem(DEMO_STORE);
+  Object.assign(state, { key: '', demo: false, accounts: [], tiktokPrivacy: {} });
+  state.selected.clear();
+  showApp(false);
+}
+
+function start() {
+  showApp(true);
+  state.accounts = [];
+  go(location.hash.slice(1) || 'home');
+}
+
+/* ---------- Demo data ---------- */
+let demoDb = null;
+function demoSeed() {
+  const accounts = [
+    { id: 'a_ig', platform: 'instagram', username: 'my.brand', displayName: 'My Brand', status: 'connected', platformStatus: 'active' },
+    { id: 'a_tt', platform: 'tiktok', username: 'my.brand', displayName: 'My Brand', status: 'connected', platformStatus: 'active' },
+    { id: 'a_yt', platform: 'youtube', username: 'MyBrandTV', displayName: 'My Brand TV', status: 'connected', platformStatus: 'active' },
+    { id: 'a_fb', platform: 'facebook', username: 'mybrand', displayName: 'My Brand', status: 'connected', platformStatus: 'active' },
+    { id: 'a_li', platform: 'linkedin', username: 'mybrand', displayName: 'My Brand', status: 'connected', platformStatus: 'active' },
+  ];
+  const captions = ['3 טיפים לעריכה מהירה בטלפון ✂️', 'מאחורי הקלעים של הצילום היום 🎥', 'הטעות שכולם עושים ברילס', 'שאלות ותשובות: איך מתחילים?', 'הכלי שחוסך לי שעה ביום', 'לפני ואחרי 🔥', 'איך לכתוב הוק שעוצר גלילה'];
+  const posts = [];
+  const now = new Date();
+  for (let i = -12; i <= 12; i += 2) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, 18 + (i % 3), 0);
+    const plats = accounts.filter((_, j) => (i + j) % 3 !== 0 || j < 2);
+    const past = d < now;
+    const status = past ? (i === -4 ? 'partial' : 'published') : 'scheduled';
+    posts.push({
+      id: 'p' + i, content: captions[(i + 12) % captions.length], status, scheduledFor: d.toISOString(), createdAt: d.toISOString(),
+      mediaItems: [{ type: 'video', url: '' }],
+      platforms: plats.map((a, j) => ({
+        platform: a.platform, accountId: a.id,
+        status: status === 'partial' && j === 1 ? 'failed' : past ? 'published' : 'scheduled',
+        publishedAt: past ? d.toISOString() : null,
+        error: status === 'partial' && j === 1 ? { message: 'הסרטון ארוך מדי לרשת הזו' } : null,
+      })),
+    });
+  }
+  demoDb = { accounts, posts };
+}
+
+async function demoApi(path, { method, body, query = {} }) {
+  if (!demoDb) demoSeed();
+  await sleep(250);
+  const page = (data, total) => ({ data, pagination: { hasMore: false, nextCursor: null, total: total ?? data.length } });
+  if (path === '/auth/verify') return { key: { permission: 'read-write' } };
+  if (path === '/accounts') return page(demoDb.accounts);
+  if (path.endsWith('/publishing-limits')) return { platform: 'tiktok', privacyLevels: Object.keys(TT_LABELS).map((value) => ({ value })) };
+  if (path === '/posts' && method === 'GET') {
+    let l = demoDb.posts;
+    if (query.status) l = l.filter((p) => p.status === query.status);
+    if (query.fromDate) l = l.filter((p) => new Date(postWhen(p)) >= new Date(query.fromDate));
+    if (query.toDate) l = l.filter((p) => new Date(postWhen(p)) < new Date(query.toDate));
+    l = [...l].sort((a, b) => new Date(postWhen(a)) - new Date(postWhen(b)));
+    const total = l.length;
+    return page(query.limit ? l.slice(0, query.limit) : l, total);
+  }
+  if (path === '/posts' && method === 'POST') {
+    const status = body.publishNow ? 'published' : body.scheduledFor ? 'scheduled' : 'draft';
+    const p = {
+      id: 'p' + Date.now(), content: body.content, status, scheduledFor: body.scheduledFor || new Date().toISOString(), createdAt: new Date().toISOString(),
+      mediaItems: body.mediaItems || [],
+      platforms: body.platforms.map((d) => ({ platform: d.platform, accountId: d.accountId, status, publishedAt: status === 'published' ? new Date().toISOString() : null, platformPostUrl: status === 'published' ? '#' : null })),
+    };
+    demoDb.posts.push(p);
+    return p;
+  }
+  if (path.startsWith('/jobs/')) { await sleep(800); return { status: 'succeeded', progress: { done: 1, total: 1 } }; }
+  const m = path.match(/^\/posts\/([^/]+)(\/retries)?$/);
+  if (m) {
+    const p = demoDb.posts.find((x) => x.id === m[1]);
+    if (method === 'DELETE') { demoDb.posts = demoDb.posts.filter((x) => x.id !== m[1]); return null; }
+    if (m[2]) { p.status = 'published'; p.platforms.forEach((x) => { x.status = 'published'; x.error = null; }); return p; }
+    return p;
+  }
+  if (path === '/metrics/posts') {
+    const pub = demoDb.posts.filter((p) => p.status !== 'scheduled');
+    const seed = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+    const rows = pub.flatMap((p) => p.platforms.filter((x) => x.status === 'published').map((x) => {
+      const h = seed(p.id + x.platform), base = { tiktok: 9000, instagram: 6000, youtube: 3500, facebook: 1800, linkedin: 900 }[x.platform] || 500;
+      const views = Math.round(base * (0.4 + (h % 100) / 60));
+      return { platform: x.platform, platformPostUrl: null, metrics: { views, likes: Math.round(views * 0.07), comments: Math.round(views * 0.006), shares: Math.round(views * 0.01), saves: Math.round(views * 0.008) }, post: { content: p.content } };
+    }));
+    return page(rows.sort((a, b) => b.metrics.views - a.metrics.views));
+  }
+  return {};
+}
+
+/* ---------- Wire up ---------- */
+document.addEventListener('DOMContentLoaded', () => {
+  $('#key-save').addEventListener('click', saveKey);
+  $('#key-input').addEventListener('keydown', (e) => e.key === 'Enter' && saveKey());
+  $('#demo-btn').addEventListener('click', () => { state.demo = true; localStorage.setItem(DEMO_STORE, '1'); start(); });
+  $('#logout').addEventListener('click', logout);
+  $$('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+
+  $('#media-input').addEventListener('change', (e) => setMedia(e.target.files[0] || null));
+  $('#media-clear').addEventListener('click', (e) => { e.preventDefault(); $('#media-input').click(); });
+  $('#caption').addEventListener('input', (e) => ($('#cap-count').textContent = e.target.value.length));
+  $$('#when-seg button').forEach((b) => b.addEventListener('click', () => {
+    state.when = b.dataset.when;
+    $$('#when-seg button').forEach((x) => x.classList.toggle('on', x === b));
+    $('#when-field').hidden = state.when !== 'schedule';
+    $('#submit').textContent = { now: 'פרסום', schedule: 'תזמון', draft: 'שמירת טיוטה' }[state.when];
+    if (state.when === 'schedule' && !$('#when-input').value) {
+      const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0);
+      $('#when-input').value = `${ymd(d)}T${String(d.getHours()).padStart(2, '0')}:00`;
+    }
+  }));
+  $('#submit').addEventListener('click', submitPost);
+  $('#sheet-close').addEventListener('click', () => { $('#sheet').hidden = true; if (!$('#screen-compose').hidden && !state.file) go('calendar'); });
+
+  $('#cal-prev').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() - 1, 1); renderCalendar(); });
+  $('#cal-next').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); });
+  $$('#range-seg button').forEach((b) => b.addEventListener('click', () => {
+    state.statsDays = +b.dataset.days;
+    $$('#range-seg button').forEach((x) => x.classList.toggle('on', x === b));
+    renderStats();
+  }));
+
+  if (state.key || state.demo) start(); else showApp(false);
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+});
