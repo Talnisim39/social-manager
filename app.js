@@ -1,9 +1,13 @@
-/* מנהל הסושיאל: אפליקציית ווב לאייפון שמפרסמת דרך Zernio API v2 */
+/* אפליקציית ווב לאייפון שמפרסמת ומתזמנת דרך Zernio API v2.
+   הקוד משותף לכל המותגים; כל מותג מגדיר window.BRAND בקובץ index.html שלו. */
 'use strict';
 
 const API = 'https://api.zernio.com/v2';
-const KEY_STORE = 'sm_api_key';
-const DEMO_STORE = 'sm_demo';
+const BRAND = Object.assign({ id: 'sm', name: 'מנהל הסושיאל', demoName: 'My Brand' }, window.BRAND || {});
+// Each brand keeps its own key and profile on the device
+const KEY_STORE = `${BRAND.id}_api_key`;
+const DEMO_STORE = `${BRAND.id}_demo`;
+const PROFILE_STORE = `${BRAND.id}_profile`;
 
 /* ---------- Platforms ---------- */
 const P = {
@@ -61,6 +65,7 @@ const statusPill = (s) => { const [l, c] = STATUS[s] || [s, '']; return `<span c
 const state = {
   key: localStorage.getItem(KEY_STORE) || '',
   demo: localStorage.getItem(DEMO_STORE) === '1',
+  profileId: localStorage.getItem(PROFILE_STORE) || '',
   accounts: [],
   file: null,
   fileUrl: null,
@@ -101,6 +106,9 @@ async function api(path, { method = 'GET', body, idem = false, query } = {}) {
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
+
+// Narrow a query to this app's Zernio profile, when one is chosen
+const scoped = (q = {}) => (state.profileId ? { ...q, profileId: state.profileId } : q);
 
 async function listAll(path, query, maxPages = 5) {
   let out = [], cursor;
@@ -175,7 +183,7 @@ function showApp(on) {
 
 /* ---------- Accounts ---------- */
 async function loadAccounts() {
-  state.accounts = (await listAll('/accounts', { limit: 100 }, 3)).filter((a) => a.status !== 'disconnected');
+  state.accounts = (await listAll('/accounts', scoped({ limit: 100 }), 3)).filter((a) => a.status !== 'disconnected');
   return state.accounts;
 }
 const accById = (id) => state.accounts.find((a) => a.id === id);
@@ -198,10 +206,10 @@ async function renderHome() {
 
     const from = new Date(Date.now() - 30 * 864e5);
     const [sched, pub, failed, partial] = await Promise.all([
-      api('/posts', { query: { status: 'scheduled', sort: 'scheduled-asc', limit: 50, include: 'total' } }),
-      api('/posts', { query: { status: 'published', fromDate: isoZ(from), toDate: isoZ(new Date()), limit: 1, include: 'total' } }),
-      api('/posts', { query: { status: 'failed', limit: 1, include: 'total' } }),
-      api('/posts', { query: { status: 'partial', limit: 1, include: 'total' } }),
+      api('/posts', { query: scoped({ status: 'scheduled', sort: 'scheduled-asc', limit: 50, include: 'total' }) }),
+      api('/posts', { query: scoped({ status: 'published', fromDate: isoZ(from), toDate: isoZ(new Date()), limit: 1, include: 'total' }) }),
+      api('/posts', { query: scoped({ status: 'failed', limit: 1, include: 'total' }) }),
+      api('/posts', { query: scoped({ status: 'partial', limit: 1, include: 'total' }) }),
     ]);
     const total = (r) => r.pagination?.total ?? r.data?.length ?? 0;
     $('#t-scheduled').textContent = total(sched);
@@ -539,7 +547,7 @@ async function renderCalendar() {
   try {
     const from = new Date(m.getFullYear(), m.getMonth(), 1);
     const to = new Date(m.getFullYear(), m.getMonth() + 1, 1);
-    state.calPosts = await listAll('/posts', { fromDate: isoZ(from), toDate: isoZ(to), limit: 100, sort: 'scheduled-asc' }, 5);
+    state.calPosts = await listAll('/posts', scoped({ fromDate: isoZ(from), toDate: isoZ(to), limit: 100, sort: 'scheduled-asc' }), 5);
   } catch (e) {
     state.calPosts = [];
     $('#cal-day-list').innerHTML = `<div class="empty">${esc(friendlyError(e))}</div>`;
@@ -589,10 +597,10 @@ async function renderStats() {
   const to = new Date(), from = new Date(Date.now() - (state.statsDays - 1) * 864e5);
   let rows;
   try {
-    rows = await listAll('/metrics/posts', {
+    rows = await listAll('/metrics/posts', scoped({
       fromDate: ymd(from), toDate: ymd(to), include: 'post', limit: 100, sort: 'views-desc',
       metrics: 'views,impressions,likes,comments,shares,saves',
-    }, 3);
+    }), 3);
   } catch (e) {
     body.innerHTML = e.status === 403 || e.code === 'feature_not_available'
       ? '<div class="note">הנתונים דורשים את תוסף האנליטיקה (Analytics add-on) בחשבון Zernio. אחרי שמפעילים אותו, הנתונים יופיעו כאן.</div>'
@@ -653,17 +661,41 @@ async function renderSettings() {
       </div>`).join('') : '<div class="list-item muted">אין חשבונות מחוברים עדיין</div>';
   } catch (e) { el.innerHTML = `<div class="list-item error">${esc(friendlyError(e))}</div>`; }
 
+  renderProfiles();
   $('#connect-grid').innerHTML = CONNECTABLE.map((p) => `<button data-p="${p}">${badge(p)}<span>${esc(pinfo(p).name)}</span></button>`).join('');
   $$('#connect-grid button').forEach((b) => b.addEventListener('click', () => connectPlatform(b.dataset.p)));
+}
+
+// Zernio groups accounts into profiles. When there are several (one per brand, say),
+// each app can be tied to one, so it shows and posts only to that brand's accounts.
+async function renderProfiles() {
+  const sec = $('#profile-section'), list = $('#profile-list');
+  if (state.demo) { sec.hidden = true; return; }
+  let profiles = [];
+  try { profiles = await listAll('/profiles', { limit: 50 }, 2); } catch { sec.hidden = true; return; }
+  sec.hidden = profiles.length < 2 && !state.profileId;
+  const opts = [{ id: '', name: 'כל הפרופילים' }, ...profiles];
+  list.innerHTML = opts.map((p) => `<button class="list-item prof${p.id === state.profileId ? ' on' : ''}" data-id="${esc(p.id)}">
+      <span>${esc(p.name)}</span><span class="radio"></span></button>`).join('');
+  list.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    state.profileId = b.dataset.id;
+    state.profileId ? localStorage.setItem(PROFILE_STORE, state.profileId) : localStorage.removeItem(PROFILE_STORE);
+    state.accounts = []; state.selected.clear();
+    toast(state.profileId ? 'האפליקציה מחוברת עכשיו לפרופיל הזה' : 'מוצגים כל הפרופילים');
+    renderSettings();
+  }));
 }
 
 async function connectPlatform(platform) {
   if (state.demo) { toast('במצב הדגמה אי אפשר לחבר חשבון'); return; }
   try {
     toast('פותח את החיבור...');
-    let profiles = (await api('/profiles', { query: { limit: 50 } })).data || [];
-    let profile = profiles.find((p) => p.isDefault) || profiles[0];
-    if (!profile) profile = await api('/profiles', { method: 'POST', idem: true, body: { name: 'מנהל הסושיאל' } });
+    let profile = state.profileId ? { id: state.profileId } : null;
+    if (!profile) {
+      const profiles = (await api('/profiles', { query: { limit: 50 } })).data || [];
+      profile = profiles.find((p) => p.isDefault) || profiles[0];
+    }
+    if (!profile) profile = await api('/profiles', { method: 'POST', idem: true, body: { name: BRAND.name } });
     const redirectUrl = location.href.split('#')[0] + '#settings';
     const c = await api('/connections', { method: 'POST', body: { platform, profileId: profile.id, redirectUrl } });
     if (c.authUrl) location.href = c.authUrl;
@@ -694,8 +726,8 @@ async function saveKey() {
 
 function logout() {
   if (!confirm(state.demo ? 'לצאת ממצב ההדגמה?' : 'להתנתק? המפתח יימחק מהמכשיר.')) return;
-  localStorage.removeItem(KEY_STORE); localStorage.removeItem(DEMO_STORE);
-  Object.assign(state, { key: '', demo: false, accounts: [], tiktokPrivacy: {} });
+  localStorage.removeItem(KEY_STORE); localStorage.removeItem(DEMO_STORE); localStorage.removeItem(PROFILE_STORE);
+  Object.assign(state, { key: '', demo: false, profileId: '', accounts: [], tiktokPrivacy: {} });
   state.selected.clear();
   showApp(false);
 }
@@ -710,11 +742,11 @@ function start() {
 let demoDb = null;
 function demoSeed() {
   const accounts = [
-    { id: 'a_ig', platform: 'instagram', username: 'my.brand', displayName: 'My Brand', status: 'connected', platformStatus: 'active' },
-    { id: 'a_tt', platform: 'tiktok', username: 'my.brand', displayName: 'My Brand', status: 'connected', platformStatus: 'active' },
-    { id: 'a_yt', platform: 'youtube', username: 'MyBrandTV', displayName: 'My Brand TV', status: 'connected', platformStatus: 'active' },
-    { id: 'a_fb', platform: 'facebook', username: 'mybrand', displayName: 'My Brand', status: 'connected', platformStatus: 'active' },
-    { id: 'a_li', platform: 'linkedin', username: 'mybrand', displayName: 'My Brand', status: 'connected', platformStatus: 'active' },
+    { id: 'a_ig', platform: 'instagram', username: 'my.brand', displayName: BRAND.demoName, status: 'connected', platformStatus: 'active' },
+    { id: 'a_tt', platform: 'tiktok', username: 'my.brand', displayName: BRAND.demoName, status: 'connected', platformStatus: 'active' },
+    { id: 'a_yt', platform: 'youtube', username: 'MyBrandTV', displayName: BRAND.demoName + ' TV', status: 'connected', platformStatus: 'active' },
+    { id: 'a_fb', platform: 'facebook', username: 'mybrand', displayName: BRAND.demoName, status: 'connected', platformStatus: 'active' },
+    { id: 'a_li', platform: 'linkedin', username: 'mybrand', displayName: BRAND.demoName, status: 'connected', platformStatus: 'active' },
   ];
   const captions = ['3 טיפים לעריכה מהירה בטלפון ✂️', 'מאחורי הקלעים של הצילום היום 🎥', 'הטעות שכולם עושים ברילס', 'שאלות ותשובות: איך מתחילים?', 'הכלי שחוסך לי שעה ביום', 'לפני ואחרי 🔥', 'איך לכתוב הוק שעוצר גלילה'];
   const posts = [];
@@ -742,6 +774,7 @@ async function demoApi(path, { method, body, query = {} }) {
   if (!demoDb) demoSeed();
   await sleep(250);
   const page = (data, total) => ({ data, pagination: { hasMore: false, nextCursor: null, total: total ?? data.length } });
+  if (path === '/profiles') return page([]);
   if (path === '/auth/verify') return { key: { permission: 'read-write' } };
   if (path === '/accounts') return page(demoDb.accounts);
   if (path.endsWith('/publishing-limits')) return { platform: 'tiktok', privacyLevels: Object.keys(TT_LABELS).map((value) => ({ value })) };
