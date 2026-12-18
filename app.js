@@ -98,7 +98,7 @@ async function api(path, { method = 'GET', body, idem = false, query } = {}) {
   if (idem) headers['Idempotency-Key'] = typeof idem === 'string' ? idem : uuid();
   let res;
   try {
-    res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' }); // never a copy Safari kept
   } catch (e) {
     throw new ApiError(0, { error: { message: 'אין חיבור ל-Zernio. בדקו את האינטרנט ונסו שוב.' } });
   }
@@ -722,7 +722,8 @@ async function renderStats(opts = {}) {
   }
   const meta = rows.meta || {};
   rows = dedupeMetricRows(rows);
-  const syncing = (meta.syncRequestedAccountIds || []).length > 0 && state.statsTries < 4;
+  // meta.stale: Zernio answered from a saved copy because its analytics store was busy
+  const syncing = ((meta.syncRequestedAccountIds || []).length > 0 || meta.stale) && state.statsTries < 4;
   if (syncing) {
     state.statsTries++;
     state.statsTimer = setTimeout(() => { if (!$('#screen-stats').hidden) renderStats({ quiet: true }); }, 60000);

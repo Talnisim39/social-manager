@@ -1,6 +1,6 @@
 // Caches the app shell so it opens fast and offline. API calls are never cached.
-const CACHE = 'nfx-v8';
-const SHELL = ['./', 'index.html', 'theme.css?v=9', '../styles.css?v=9', '../app.js?v=9', 'manifest.webmanifest', 'logo.jpg', 'sky.jpg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const CACHE = 'nfx-v9';
+const SHELL = ['./', 'index.html', 'theme.css?v=10', '../styles.css?v=10', '../app.js?v=10', 'manifest.webmanifest', 'logo.jpg', 'sky.jpg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
