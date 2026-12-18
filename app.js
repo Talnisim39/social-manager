@@ -520,6 +520,7 @@ function sheetOpen(title, steps) {
   $('#sheet-title').textContent = title;
   $('#steps').innerHTML = steps.map((s, i) => `<li data-i="${i}">${esc(s)}</li>`).join('');
   $('#bar-fill').style.width = '0%';
+  $('.sheet .bar').hidden = false; // the connect and detail sheets hide it
   $('#sheet-result').innerHTML = '';
   $('#sheet-close').hidden = true;
   $('#sheet').hidden = false;
@@ -712,7 +713,6 @@ async function renderStats(opts = {}) {
   try {
     rows = await listAll('/metrics/posts', scoped({
       fromDate: ymd(from), toDate: ymd(to), include: 'post', limit: 100, sort: 'views-desc',
-      metrics: 'views,impressions,likes,comments,shares,saves',
     }), 3);
   } catch (e) {
     body.innerHTML = e.status === 403 || e.code === 'feature_not_available'
@@ -758,7 +758,7 @@ async function renderStats(opts = {}) {
         </span></div>`).join('')}
     </div>` : '<div class="empty">אין עדיין נתונים לתקופה הזו</div>'}
     <h3 class="section-title">הסרטונים החזקים</h3>
-    <div class="post-list">${top.length ? top.map((r) => {
+    <div class="post-list">${top.length ? top.map((r, ti) => {
       const t = r.post?.thumbnailUrl || r.post?.mediaItems?.[0]?.thumbnail;
       return `<div class="post top-post">
         <div class="thumb" ${t ? `style="background-image:url('${esc(t)}')"` : ''}>${t ? '' : ICON.film}</div>
@@ -767,10 +767,59 @@ async function renderStats(opts = {}) {
             ${r.platformPostUrl ? `<a class="link small" href="${esc(r.platformPostUrl)}" target="_blank" rel="noopener">צפייה ↗</a>` : ''}</div>
           <div class="post-text">${esc(r.post?.content || '')}</div>
           <div class="metric-line"><span>${ICON.eye}<span class="num">${fmtNum(r.metrics.views ?? r.metrics.impressions)}</span></span><span>${ICON.heart}<span class="num">${fmtNum(r.metrics.likes)}</span></span><span>${ICON.chat}<span class="num">${fmtNum(r.metrics.comments)}</span></span></div>
-          ${r.lastSyncedAt ? `<div class="synced-at">עודכן ${ago(r.lastSyncedAt)}</div>` : ''}
+          <div class="synced-at">${r.syncError ? `<span class="error">העדכון מהרשת נכשל</span> · ` : r.lastSyncedAt ? `עודכן ${ago(r.lastSyncedAt)} · ` : ''}<button class="link small" data-detail="${ti}">פרטים</button></div>
         </div></div>`;
     }).join('') : '<div class="empty">אין עדיין נתונים</div>'}</div>`;
   $('#stats-refresh').addEventListener('click', () => renderStats());
+  $$('[data-detail]').forEach((b) => b.addEventListener('click', () => showMetricDetail(top[+b.dataset.detail])));
+}
+
+// Everything Zernio holds for one publication: each number, when it was read, and the readings over time.
+// It shows whether Zernio's copy is behind the platform, and by how much.
+const METRIC_NAMES = {
+  views: 'צפיות', replays: 'צפיות חוזרות', reach: 'חשבונות שנחשפו', impressions: 'חשיפות', likes: 'לייקים',
+  comments: 'תגובות', shares: 'שיתופים', saves: 'שמירות', sends: 'שליחות', follows: 'עוקבים חדשים',
+  profileViews: 'כניסות לפרופיל', averageWatchTime: 'זמן צפייה ממוצע (שנ׳)', totalWatchTime: 'זמן צפייה כולל (שנ׳)',
+  completionRate: 'צפייה עד הסוף', skipRate: 'דילוגים', engagement: 'מעורבות', engagementRate: 'אחוז מעורבות',
+  viewsIncludingPaid: 'צפיות כולל ממומן', clicks: 'קליקים', reposts: 'פרסומים מחדש', websiteClicks: 'קליקים לאתר',
+};
+const PCT_METRICS = ['engagementRate', 'completionRate', 'skipRate'];
+const fmtFull = (iso) => new Date(iso).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmtMetric = (k, v) => (PCT_METRICS.includes(k) ? Math.round(v <= 1 ? v * 100 : v) + '%' : (+v).toLocaleString('he-IL'));
+
+async function showMetricDetail(r) {
+  if (!r) return;
+  const m = r.metrics || {};
+  const statusText = { synced: 'מסונכרן', pending: 'ממתין לסנכרון ראשון', unavailable: 'לא זמין' }[r.syncStatus] || r.syncStatus || '–';
+  const cells = Object.entries(m).filter(([, v]) => v != null)
+    .map(([k, v]) => `<div><span>${esc(METRIC_NAMES[k] || k)}</span><b class="num">${fmtMetric(k, v)}</b></div>`).join('');
+  $('#sheet-title').textContent = 'מה Zernio יודעת על הסרטון';
+  $('#steps').innerHTML = '';
+  $('.sheet .bar').hidden = true;
+  $('#sheet-result').innerHTML = `
+    <div class="detail-grid">${cells || '<div><span>אין עדיין מספרים</span></div>'}</div>
+    <div class="detail-meta">
+      <div>מצב: <b>${esc(statusText)}</b></div>
+      <div>עודכן לאחרונה: <b>${r.lastSyncedAt ? `${fmtFull(r.lastSyncedAt)} (${ago(r.lastSyncedAt)})` : 'אף פעם'}</b></div>
+      ${r.publishedAt ? `<div>פורסם: <b>${fmtFull(r.publishedAt)}</b></div>` : ''}
+      ${r.syncError ? `<div class="error">שגיאה מהרשת: ${esc(r.syncError.message || r.syncError.code || '')}</div>` : ''}
+    </div>
+    <h4 class="detail-h">הקריאות האחרונות של Zernio</h4>
+    <div id="detail-samples" class="muted small">טוען...</div>`;
+  $('#sheet-close').textContent = 'סגירה';
+  $('#sheet-close').hidden = false;
+  $('#sheet').hidden = false;
+  const id = r.postId || r.externalPostId;
+  const box = $('#detail-samples');
+  if (!id || state.demo) { box.textContent = 'אין היסטוריה להצגה'; return; }
+  try {
+    const res = await api('/metrics/posts', { query: { postId: id, include: 'samples' } });
+    const row = (res.data || []).find((x) => x.platform === r.platform) || (res.data || [])[0];
+    const samples = (row?.samples || []).slice(-6).reverse();
+    box.innerHTML = samples.length
+      ? `<div class="samples">${samples.map((x) => `<div><span>${fmtFull(x.syncedAt)}</span><span>${ICON.eye}<b class="num">${(x.views ?? 0).toLocaleString('he-IL')}</b></span><span>${ICON.heart}<b class="num">${(x.likes ?? 0).toLocaleString('he-IL')}</b></span></div>`).join('')}</div>`
+      : 'Zernio עוד לא שמרה קריאות לסרטון הזה';
+  } catch (e) { box.textContent = friendlyError(e); }
 }
 
 /* ---------- Settings ---------- */
