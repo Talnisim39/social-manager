@@ -347,3 +347,7 @@ main { padding: 8px 20px calc(130px + var(--safe-b)); max-width: 640px; margin: 
 .cover-ctrl .seg button { padding: 8px 4px; font-size: 13px; }
 #cover-range { width: 100%; accent-color: var(--gold); margin: 6px 0 2px; }
 .fb-share-hint { font-size: 12.5px; color: var(--ink-3); margin: -6px 0 4px; }
+/* Connect picker (Facebook Pages etc.) */
+.conn-hint { margin: 6px 0 14px; font-size: 14px; }
+.conn-list { display: grid; gap: 8px; margin-bottom: 16px; max-height: 46vh; overflow: auto; }
+.conn-list .prof { gap: 10px; }

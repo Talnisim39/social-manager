@@ -785,6 +785,11 @@ async function disconnectAccount(id) {
   } catch (e) { toast(friendlyError(e), 4500); }
 }
 
+// Connecting runs in three steps: Zernio's login page, then, for Facebook Pages and the like,
+// a choice of which page to connect, made here, then the account appears in /accounts.
+// The connection id is kept on the device so the app can finish the job when the login sends it back.
+const CONN_STORE = `${BRAND.id}_pending_conn`;
+
 async function connectPlatform(platform) {
   if (state.demo) { toast('במצב הדגמה אי אפשר לחבר חשבון'); return; }
   try {
@@ -795,11 +800,99 @@ async function connectPlatform(platform) {
       profile = profiles.find((p) => p.isDefault) || profiles[0];
     }
     if (!profile) profile = await api('/profiles', { method: 'POST', idem: true, body: { name: BRAND.name } });
-    const redirectUrl = location.href.split('#')[0] + '#settings';
+    // Back to this page with no hash: Zernio adds its own query to the address
+    const redirectUrl = location.origin + location.pathname;
     const c = await api('/connections', { method: 'POST', body: { platform, profileId: profile.id, redirectUrl } });
-    if (c.authUrl) location.href = c.authUrl;
-    else { toast('החשבון חובר'); state.accounts = []; renderSettings(); }
+    if (c.id) localStorage.setItem(CONN_STORE, JSON.stringify({ id: c.id, platform, at: Date.now() }));
+    if (c.authUrl) { location.href = c.authUrl; return; }
+    await finishConnection(true);
   } catch (e) { toast(friendlyError(e), 4500); }
+}
+
+let connChecking = false;
+async function finishConnection(force = false) {
+  if (state.demo || !state.key || connChecking) return;
+  let pending;
+  try { pending = JSON.parse(localStorage.getItem(CONN_STORE) || 'null'); } catch { pending = null; }
+  if (!pending?.id) return;
+  if (Date.now() - pending.at > 45 * 60e3) { localStorage.removeItem(CONN_STORE); return; }
+  connChecking = true;
+  try {
+    let c = await api(`/connections/${pending.id}`);
+    // The login may still be finishing when the page comes back
+    for (let i = 0; i < 4 && c.status === 'awaiting_authorization' && force; i++) { await sleep(1500); c = await api(`/connections/${pending.id}`); }
+    const name = pinfo(c.platform || pending.platform).name;
+    if (c.status === 'awaiting_selection') { showConnectPicker(c); return; }
+    if (c.status === 'awaiting_authorization') { if (force) toast(`החיבור ל${name} עוד לא הושלם. אשרו את ההרשאות ונסו שוב.`, 4500); return; }
+    localStorage.removeItem(CONN_STORE);
+    if (c.status === 'connected') { toast(`${name} חובר ✓`, 3200); state.accounts = []; if (!$('#screen-settings').hidden) renderSettings(); }
+    else if (c.status === 'failed') toast(c.error?.message ? `החיבור נכשל: ${c.error.message}` : 'החיבור נכשל. נסו שוב.', 5000);
+    else if (c.status === 'expired') toast('עבר יותר מדי זמן מאז שהתחלתם את החיבור. נסו שוב.', 4500);
+  } catch (e) {
+    if (e.status === 404) localStorage.removeItem(CONN_STORE);
+    else if (force) toast(friendlyError(e), 4500);
+  } finally { connChecking = false; }
+}
+
+function showConnectPicker(c) {
+  const name = pinfo(c.platform).name;
+  const opts = c.options || [];
+  const chosen = new Set(opts.length === 1 ? [opts[0].id] : []);
+  const kind = { page: 'עמוד', organization: 'ארגון', board: 'לוח', location: 'מיקום', channel: 'ערוץ', profile: 'פרופיל' };
+  $('#sheet-title').textContent = c.platform === 'facebook' ? 'איזה עמוד פייסבוק לחבר?' : `מה לחבר ב${name}?`;
+  $('#steps').innerHTML = '';
+  $('.sheet .bar').hidden = true;
+  $('#sheet-result').innerHTML = `
+    <p class="muted conn-hint">${c.platform === 'facebook' ? 'הפרסום הולך לעמוד, לא לפרופיל האישי. בחרו את העמוד של המותג.' : 'בחרו למה לפרסם.'}</p>
+    <div class="list conn-list">${opts.length ? opts.map((o) => `
+      <button class="list-item prof${chosen.has(o.id) ? ' on' : ''}" data-id="${esc(o.id)}">
+        ${badge(c.platform, true)}<span><b>${esc(o.name)}</b>${o.kind && kind[o.kind] ? `<br><small class="muted">${kind[o.kind]}</small>` : ''}</span><span class="radio"></span></button>`).join('')
+      : '<div class="list-item muted">לא נמצאו עמודים. ודאו שאתם מנהלים עמוד פייסבוק ושנתתם לו הרשאה בחלון של פייסבוק.</div>'}</div>
+    <button id="conn-go" class="btn primary block"${chosen.size ? '' : ' disabled'}>חיבור</button>`;
+  $('#sheet-close').textContent = 'ביטול';
+  $('#sheet-close').classList.replace('primary', 'ghost');
+  $('#sheet-close').hidden = false;
+  $('#sheet').hidden = false;
+  const go2 = $('#conn-go');
+  $$('.conn-list [data-id]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.id;
+    chosen.has(id) ? chosen.delete(id) : chosen.add(id);
+    b.classList.toggle('on', chosen.has(id));
+    go2.disabled = !chosen.size;
+  }));
+  go2.addEventListener('click', async () => {
+    go2.disabled = true; go2.textContent = 'מחבר...';
+    try {
+      const r = await api(`/connections/${c.id}/complete`, { method: 'POST', idem: true, body: { optionIds: [...chosen] } });
+      if (r.status && r.status !== 'connected') throw new Error(r.error?.message || 'החיבור לא הושלם');
+      localStorage.removeItem(CONN_STORE);
+      closeConnectSheet();
+      toast(`${name} חובר ✓`, 3200);
+      state.accounts = [];
+      go('settings');
+    } catch (e) {
+      go2.disabled = false; go2.textContent = 'חיבור';
+      if (e.status === 404 || /expired/i.test(e.code || '')) { localStorage.removeItem(CONN_STORE); toast('החיבור פג תוקף. התחילו שוב מההגדרות.', 4500); closeConnectSheet(); }
+      else toast(friendlyError(e), 4500);
+    }
+  });
+}
+
+function closeConnectSheet() {
+  $('#sheet').hidden = true;
+  $('.sheet .bar').hidden = false;
+  $('#sheet-close').textContent = 'סגירה';
+  $('#sheet-close').classList.replace('ghost', 'primary');
+}
+
+// Zernio sends the login back with ?connected=… or ?error=…; read it, then clean the address
+function readConnectReturn() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('connected') && !q.has('error') && !q.has('accountId')) return false;
+  const err = q.get('error_message') || q.get('error');
+  history.replaceState(null, '', location.pathname + '#settings');
+  if (err) { localStorage.removeItem(CONN_STORE); toast(`החיבור לא הושלם: ${err}`, 5000); }
+  return true;
 }
 
 /* ---------- Auth ---------- */
@@ -825,7 +918,7 @@ async function saveKey() {
 
 function logout() {
   if (!confirm(state.demo ? 'לצאת ממצב ההדגמה?' : 'להתנתק? המפתח יימחק מהמכשיר.')) return;
-  localStorage.removeItem(KEY_STORE); localStorage.removeItem(DEMO_STORE); localStorage.removeItem(PROFILE_STORE);
+  localStorage.removeItem(KEY_STORE); localStorage.removeItem(DEMO_STORE); localStorage.removeItem(PROFILE_STORE); localStorage.removeItem(CONN_STORE);
   Object.assign(state, { key: '', demo: false, profileId: '', accounts: [], tiktokPrivacy: {} });
   state.selected.clear();
   showApp(false);
@@ -834,7 +927,9 @@ function logout() {
 function start() {
   showApp(true);
   state.accounts = [];
-  go(location.hash.slice(1) || 'home');
+  const back = readConnectReturn();
+  go(back || localStorage.getItem(CONN_STORE) ? 'settings' : location.hash.slice(1) || 'home');
+  finishConnection(true);
 }
 
 /* ---------- Demo data ---------- */
@@ -950,7 +1045,9 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#cover-pick-label').textContent = 'החלפת תמונה';
     showCoverMode('image');
   });
-  $('#sheet-close').addEventListener('click', () => { $('#sheet').hidden = true; if (!$('#screen-compose').hidden && !state.file) go('calendar'); });
+  $('#sheet-close').addEventListener('click', () => {
+    if ($('#conn-go')) { localStorage.removeItem(CONN_STORE); closeConnectSheet(); $('#sheet-result').innerHTML = ''; return; }
+    $('#sheet').hidden = true; if (!$('#screen-compose').hidden && !state.file) go('calendar'); });
 
   $('#cal-prev').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() - 1, 1); renderCalendar(); });
   $('#cal-next').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); });
@@ -961,6 +1058,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }));
 
   if (state.key || state.demo) start(); else showApp(false);
+  // The login can come back in another window; check again when the app is in front
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#sheet').hidden) finishConnection(false); });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 });
