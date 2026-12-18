@@ -3,7 +3,7 @@
 'use strict';
 
 const API = 'https://api.zernio.com/v2';
-const BRAND = Object.assign({ id: 'sm', name: 'מנהל הסושיאל', demoName: 'My Brand' }, window.BRAND || {});
+const BRAND = Object.assign({ id: 'nfx', name: 'NISTALFX', demoName: 'NistalFX' }, window.BRAND || {});
 // Each brand keeps its own key and profile on the device
 const KEY_STORE = `${BRAND.id}_api_key`;
 const DEMO_STORE = `${BRAND.id}_demo`;

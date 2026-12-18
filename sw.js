@@ -1,18 +1,10 @@
-// Caches the app shell so it opens fast and offline. API calls are never cached.
-const CACHE = 'sm-v6';
-const SHELL = ['./', 'index.html', 'styles.css?v=6', 'app.js?v=6', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon.png'];
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
+// The "מנהל הסושיאל" app was retired. A phone that still has its service worker
+// gets this one: it removes that app's caches only and unregisters itself.
+self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
-  self.clients.claim();
-});
-self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // Network first, so updates arrive at once; cache when offline.
-  e.respondWith(fetch(e.request).then((r) => {
-    // Keep only good answers, so a failed load is never served again from the cache
-    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
-    return r;
-  }).catch(() => caches.match(e.request).then((r) => r || (e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
+  e.waitUntil((async () => {
+    const ks = await caches.keys();
+    await Promise.all(ks.filter((k) => k.startsWith('sm-')).map((k) => caches.delete(k)));
+    await self.registration.unregister();
+  })());
 });
