@@ -63,3 +63,15 @@ h2 b { background: linear-gradient(100deg, #ffffff 0%, #c3c9d1 45%, #ffc47e 100%
 /* Primary actions: metal with dark text */
 .btn.primary { box-shadow: 0 10px 30px rgba(255,166,61,.2), inset 0 1px 0 rgba(255,255,255,.7); }
 .tab-plus span, .cta-plus { box-shadow: 0 8px 26px rgba(255,166,61,.35), inset 0 1px 0 rgba(255,255,255,.7); }
+
+/* Logo intro */
+#intro { position: fixed; inset: 0; z-index: 200; background: #000; transition: opacity .5s ease; }
+#intro.out { opacity: 0; pointer-events: none; }
+#intro video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+#intro-sound { position: absolute; top: calc(env(safe-area-inset-top) + 14px); inset-inline-end: 16px;
+  display: flex; align-items: center; gap: 6px; padding: 8px 13px; border-radius: 99px;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); color: rgba(255,255,255,.7);
+  font: 500 13px Heebo, system-ui, sans-serif; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+#intro-sound svg { width: 17px; height: 17px; }
+.intro-skip { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 26px); text-align: center;
+  font: 400 12px Heebo, system-ui, sans-serif; letter-spacing: .04em; color: rgba(255,255,255,.32); pointer-events: none; }

@@ -15,11 +15,45 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@200;300;400;500;600;700&family=Michroma&display=swap">
-<link rel="stylesheet" href="../styles.css?v=6">
-<link rel="stylesheet" href="theme.css?v=6">
+<link rel="stylesheet" href="../styles.css?v=7">
+<link rel="stylesheet" href="theme.css?v=7">
 <script>window.BRAND = { id: 'nfx', name: 'NISTALFX', demoName: 'NistalFX' };</script>
 </head>
 <body>
+<!-- Logo intro: plays once each time the app is opened. Tap to skip. -->
+<div id="intro" aria-hidden="true">
+  <video id="intro-video" src="intro.mp4?v=1" muted playsinline webkit-playsinline preload="auto"></video>
+  <button id="intro-sound" type="button" aria-label="עם סאונד"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg><span>עם סאונד</span></button>
+  <span class="intro-skip">הקישו לדילוג</span>
+</div>
+<script>
+(function () {
+  var el = document.getElementById('intro'), v = document.getElementById('intro-video');
+  // Skip it when coming back from a login, after it already played in this session, or for reduced motion
+  var skip = sessionStorage.getItem('nfx_intro') || /[?&](connected|error|accountId)=/.test(location.search) ||
+    localStorage.getItem('nfx_pending_conn') || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (skip) { el.remove(); return; }
+  sessionStorage.setItem('nfx_intro', '1');
+  var done = false, timer;
+  function end() {
+    if (done) return; done = true; clearTimeout(timer);
+    el.classList.add('out');
+    setTimeout(function () { v.pause(); el.remove(); }, 500);
+  }
+  function arm() { clearTimeout(timer); timer = setTimeout(end, 7000); }
+  v.addEventListener('ended', end);
+  v.addEventListener('error', end);
+  el.addEventListener('click', function (e) { if (!e.target.closest('#intro-sound')) end(); });
+  // iPhone plays video by itself only without sound; one tap starts it again with sound
+  document.getElementById('intro-sound').addEventListener('click', function () {
+    v.muted = false; v.currentTime = 0; arm();
+    var p = v.play(); if (p && p.catch) p.catch(end);
+    this.hidden = true;
+  });
+  arm();
+  var p = v.play(); if (p && p.catch) p.catch(end); // Low Power Mode blocks autoplay: go straight to the app
+})();
+</script>
 <div id="app">
   <!-- Onboarding -->
   <section id="screen-onboarding" class="screen" hidden>
@@ -49,7 +83,7 @@
 
   <!-- Main app -->
   <header id="topbar" class="topbar" hidden>
-    <div class="brand"><img src="icons/icon-192.png?v=6" alt="" onerror="this.onerror=null;this.src='icons/apple-touch-icon.png?v=6'"><span class="wordmark">NISTAL<em>FX</em></span></div>
+    <div class="brand"><img src="icons/icon-192.png?v=7" alt="" onerror="this.onerror=null;this.src='icons/apple-touch-icon.png?v=7'"><span class="wordmark">NISTAL<em>FX</em></span></div>
     <span id="demo-badge" class="pill warn" hidden>הדגמה</span>
   </header>
 
@@ -205,6 +239,6 @@
 
   <div id="toast" class="toast" hidden></div>
 </div>
-<script src="../app.js?v=6"></script>
+<script src="../app.js?v=7"></script>
 </body>
 </html>
