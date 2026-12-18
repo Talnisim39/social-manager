@@ -113,13 +113,15 @@ async function api(path, { method = 'GET', body, idem = false, query } = {}) {
 const scoped = (q = {}) => (state.profileId ? { ...q, profileId: state.profileId } : q);
 
 async function listAll(path, query, maxPages = 5) {
-  let out = [], cursor;
+  let out = [], cursor, meta;
   for (let i = 0; i < maxPages; i++) {
     const r = await api(path, { query: { ...query, cursor } });
+    if (i === 0) meta = r.meta;
     out = out.concat(r.data || []);
     if (!r.pagination?.hasMore || !r.pagination?.nextCursor || r.pagination.nextCursor === cursor) break;
     cursor = r.pagination.nextCursor;
   }
+  out.meta = meta;
   return out;
 }
 
@@ -687,9 +689,24 @@ function dedupeMetricRows(rows) {
   return [...best.values()];
 }
 
-async function renderStats() {
+// How long ago, in words: "לפני 3 שעות"
+function ago(iso) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  if (m < 1) return 'עכשיו';
+  if (m < 60) return m === 1 ? 'לפני דקה' : `לפני ${m} דקות`;
+  const h = Math.round(m / 60);
+  if (h < 24) return h === 1 ? 'לפני שעה' : h === 2 ? 'לפני שעתיים' : `לפני ${h} שעות`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'אתמול' : d === 2 ? 'לפני יומיים' : `לפני ${d} ימים`;
+}
+
+// Zernio keeps a copy of each post's numbers and refreshes it from the platform every so often.
+// A list read asks for a fresh copy of accounts whose numbers are over 90 minutes old
+// (meta.syncRequestedAccountIds); the new numbers arrive within minutes, so the screen reads again by itself.
+async function renderStats(opts = {}) {
   const body = $('#stats-body');
-  body.innerHTML = '<div class="skeleton" style="margin-top:16px"></div><div class="skeleton" style="margin-top:10px"></div>';
+  clearTimeout(state.statsTimer);
+  if (!opts.quiet) { state.statsTries = 0; body.innerHTML = '<div class="skeleton" style="margin-top:16px"></div><div class="skeleton" style="margin-top:10px"></div>'; }
   const to = new Date(), from = new Date(Date.now() - (state.statsDays - 1) * 864e5);
   let rows;
   try {
@@ -703,7 +720,19 @@ async function renderStats() {
       : `<div class="empty" style="margin-top:16px">${esc(friendlyError(e))}</div>`;
     return;
   }
+  const meta = rows.meta || {};
   rows = dedupeMetricRows(rows);
+  const syncing = (meta.syncRequestedAccountIds || []).length > 0 && state.statsTries < 4;
+  if (syncing) {
+    state.statsTries++;
+    state.statsTimer = setTimeout(() => { if (!$('#screen-stats').hidden) renderStats({ quiet: true }); }, 60000);
+  }
+  const synced = rows.map((r) => r.lastSyncedAt).filter(Boolean).sort().pop();
+  const fresh = `<div class="stats-fresh">
+      <span>${syncing ? '<i class="dot-pulse"></i>Zernio מושכת עכשיו מספרים חדשים. המסך יתעדכן לבד תוך כמה דקות.'
+        : synced ? `המספרים עודכנו ${ago(synced)}` : ''}</span>
+      <button id="stats-refresh" class="link small">רענון</button>
+    </div>`;
   const sum = (k) => rows.reduce((s, r) => s + (r.metrics?.[k] || 0), 0);
   const views = sum('views') || sum('impressions');
   const byPlat = {};
@@ -712,7 +741,7 @@ async function renderStats() {
   const max = Math.max(1, ...platRows.map((x) => x[1]));
   const top = rows.filter((r) => r.metrics?.views || r.metrics?.impressions).slice(0, 5);
 
-  body.innerHTML = `
+  body.innerHTML = `${fresh}
     <div class="stat-tiles">
       <div class="tile"><div class="tile-num">${fmtNum(views)}</div><div class="tile-label">צפיות</div></div>
       <div class="tile"><div class="tile-num">${fmtNum(sum('likes'))}</div><div class="tile-label">לייקים</div></div>
@@ -738,8 +767,10 @@ async function renderStats() {
             ${r.platformPostUrl ? `<a class="link small" href="${esc(r.platformPostUrl)}" target="_blank" rel="noopener">צפייה ↗</a>` : ''}</div>
           <div class="post-text">${esc(r.post?.content || '')}</div>
           <div class="metric-line"><span>${ICON.eye}<span class="num">${fmtNum(r.metrics.views ?? r.metrics.impressions)}</span></span><span>${ICON.heart}<span class="num">${fmtNum(r.metrics.likes)}</span></span><span>${ICON.chat}<span class="num">${fmtNum(r.metrics.comments)}</span></span></div>
+          ${r.lastSyncedAt ? `<div class="synced-at">עודכן ${ago(r.lastSyncedAt)}</div>` : ''}
         </div></div>`;
     }).join('') : '<div class="empty">אין עדיין נתונים</div>'}</div>`;
+  $('#stats-refresh').addEventListener('click', () => renderStats());
 }
 
 /* ---------- Settings ---------- */
