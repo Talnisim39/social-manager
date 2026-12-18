@@ -657,8 +657,12 @@ async function renderSettings() {
     el.innerHTML = state.accounts.length ? state.accounts.map((a) => `
       <div class="list-item">${avatar(a)}${badge(a.platform, true)}
         <span><b>${esc(a.displayName || a.username)}</b><br><small class="muted" dir="ltr">@${esc(a.username || '')}</small></span>
-        ${a.platformStatus && a.platformStatus !== 'active' ? '<span class="pill bad">דורש חיבור מחדש</span>' : '<span class="pill good">פעיל</span>'}
+        <span class="acc-actions">
+          ${a.platformStatus && a.platformStatus !== 'active' ? '<span class="pill bad">דורש חיבור מחדש</span>' : '<span class="pill good">פעיל</span>'}
+          <button class="btn danger sm" data-disconnect="${esc(a.id)}">ניתוק</button>
+        </span>
       </div>`).join('') : '<div class="list-item muted">אין חשבונות מחוברים עדיין</div>';
+    el.querySelectorAll('[data-disconnect]').forEach((b) => b.addEventListener('click', () => disconnectAccount(b.dataset.disconnect)));
   } catch (e) { el.innerHTML = `<div class="list-item error">${esc(friendlyError(e))}</div>`; }
 
   renderProfiles();
@@ -684,6 +688,21 @@ async function renderProfiles() {
     toast(state.profileId ? 'האפליקציה מחוברת עכשיו לפרופיל הזה' : 'מוצגים כל הפרופילים');
     renderSettings();
   }));
+}
+
+// Disconnecting stops Zernio's charge for the account. Zernio keeps it for about an hour,
+// so reconnecting within that window restores it with its scheduled posts.
+async function disconnectAccount(id) {
+  const a = accById(id);
+  const label = a ? `${pinfo(a.platform).name} (${a.displayName || a.username})` : 'החשבון';
+  if (!confirm(`לנתק את ${label}?\n\nהחיוב עליו ב-Zernio ייפסק, ופוסטים מתוזמנים אליו לא יתפרסמו. אפשר לחבר אותו שוב בכל זמן.`)) return;
+  try {
+    await api(`/accounts/${id}`, { method: 'DELETE', idem: true });
+    state.selected.delete(id);
+    state.accounts = [];
+    toast('החשבון נותק', 3200);
+    renderSettings();
+  } catch (e) { toast(friendlyError(e), 4500); }
 }
 
 async function connectPlatform(platform) {
@@ -777,6 +796,7 @@ async function demoApi(path, { method, body, query = {} }) {
   if (path === '/profiles') return page([]);
   if (path === '/auth/verify') return { key: { permission: 'read-write' } };
   if (path === '/accounts') return page(demoDb.accounts);
+  if (path.startsWith('/accounts/') && method === 'DELETE') { demoDb.accounts = demoDb.accounts.filter((a) => '/accounts/' + a.id !== path); return { status: 'queued' }; }
   if (path.endsWith('/publishing-limits')) return { platform: 'tiktok', privacyLevels: Object.keys(TT_LABELS).map((value) => ({ value })) };
   if (path === '/posts' && method === 'GET') {
     let l = demoDb.posts;

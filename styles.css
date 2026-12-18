@@ -333,3 +333,5 @@ main { padding: 8px 20px calc(130px + var(--safe-b)); max-width: 640px; margin: 
 .prof { width: 100%; text-align: right; }
 .prof .radio { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2); flex: none; }
 .prof.on .radio { border: 6px solid var(--gold); box-shadow: 0 0 10px var(--gold); }
+
+.acc-actions { display: flex; align-items: center; gap: 8px; }
