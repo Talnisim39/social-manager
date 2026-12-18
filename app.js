@@ -117,7 +117,7 @@ async function listAll(path, query, maxPages = 5) {
   for (let i = 0; i < maxPages; i++) {
     const r = await api(path, { query: { ...query, cursor } });
     out = out.concat(r.data || []);
-    if (!r.pagination?.hasMore || !r.pagination?.nextCursor) break;
+    if (!r.pagination?.hasMore || !r.pagination?.nextCursor || r.pagination.nextCursor === cursor) break;
     cursor = r.pagination.nextCursor;
   }
   return out;
@@ -671,6 +671,22 @@ function drawDay() {
 }
 
 /* ---------- Stats ---------- */
+// One publication can come back twice: as the post sent through Zernio and as the copy Zernio
+// synced from the platform. Count it once, keeping the row with the most data.
+function dedupeMetricRows(rows) {
+  const best = new Map();
+  const score = (r) => Object.values(r.metrics || {}).reduce((s, v) => s + (v || 0), 0) + (r.postId ? 0.5 : 0) + (r.post ? 0.25 : 0);
+  rows.forEach((r, i) => {
+    const id = r.platformPostId || r.platformPostUrl || r.externalPostId || r.postId || `row${i}`;
+    const key = `${r.platform}|${r.accountId}|${id}`;
+    const prev = best.get(key);
+    if (!prev) best.set(key, r);
+    else if (score(r) > score(prev)) best.set(key, { ...r, post: r.post || prev.post });
+    else if (!prev.post && r.post) prev.post = r.post;
+  });
+  return [...best.values()];
+}
+
 async function renderStats() {
   const body = $('#stats-body');
   body.innerHTML = '<div class="skeleton" style="margin-top:16px"></div><div class="skeleton" style="margin-top:10px"></div>';
@@ -687,6 +703,7 @@ async function renderStats() {
       : `<div class="empty" style="margin-top:16px">${esc(friendlyError(e))}</div>`;
     return;
   }
+  rows = dedupeMetricRows(rows);
   const sum = (k) => rows.reduce((s, r) => s + (r.metrics?.[k] || 0), 0);
   const views = sum('views') || sum('impressions');
   const byPlat = {};
