@@ -211,7 +211,8 @@ async function renderHome() {
       api('/posts', { query: scoped({ status: 'failed', limit: 1, include: 'total' }) }),
       api('/posts', { query: scoped({ status: 'partial', limit: 1, include: 'total' }) }),
     ]);
-    const total = (r) => r.pagination?.total ?? r.data?.length ?? 0;
+    // Zernio answers include=total as { count, precision }; the demo answers a plain number
+    const total = (r) => { const t = r.pagination?.total; return typeof t === 'number' ? t : t?.count ?? r.data?.length ?? 0; };
     $('#t-scheduled').textContent = total(sched);
     $('#t-published').textContent = total(pub);
     $('#t-failed').textContent = total(failed) + total(partial);
