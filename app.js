@@ -603,7 +603,7 @@ async function renderStats() {
     }), 3);
   } catch (e) {
     body.innerHTML = e.status === 403 || e.code === 'feature_not_available'
-      ? '<div class="note">הנתונים דורשים את תוסף האנליטיקה (Analytics add-on) בחשבון Zernio. אחרי שמפעילים אותו, הנתונים יופיעו כאן.</div>'
+      ? '<div class="note">Zernio לא מחזירה כרגע נתונים לחשבון הזה. בדקו בלוח הבקרה של Zernio שהחשבונות מחוברים ופעילים.</div>'
       : `<div class="empty" style="margin-top:16px">${esc(friendlyError(e))}</div>`;
     return;
   }
