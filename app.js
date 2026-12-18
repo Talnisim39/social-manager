@@ -76,7 +76,9 @@ const state = {
   calSelected: ymd(new Date()),
   calPosts: [],
   statsDays: 30,
+  cover: { mode: 'frame', ms: 0, touched: false, file: null, url: null },
 };
+const FB_SHARE_STORE = `${BRAND.id}_ig_fb_share`;
 
 /* ---------- API ---------- */
 class ApiError extends Error {
@@ -151,7 +153,7 @@ async function uploadMedia(file, onProgress) {
   const contentType = guessType(file);
   if (state.demo) {
     for (let i = 1; i <= 20; i++) { await sleep(70); onProgress(i / 20); }
-    return { url: state.fileUrl, type: contentType.startsWith('video') ? 'video' : 'image' };
+    return { url: file === state.file ? state.fileUrl : URL.createObjectURL(file), type: contentType.startsWith('video') ? 'video' : 'image' };
   }
   const name = file.name || (contentType.startsWith('video') ? 'video.mov' : 'image.jpg');
   const up = await api('/media/uploads', { method: 'POST', idem: true, body: { filename: name, contentType } });
@@ -294,11 +296,21 @@ async function renderCompose() {
     </button>`).join('');
   el.querySelectorAll('.acc-opt').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.id;
-    state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
-    b.classList.toggle('on');
+    const on = !state.selected.has(id);
+    setSelected(id, on);
+    // Like the Instagram app: once "share to Facebook" is on, picking Instagram brings Facebook along
+    const fb = fbAccount();
+    if (on && accById(id)?.platform === 'instagram' && fb && localStorage.getItem(FB_SHARE_STORE) === '1') setSelected(fb.id, true);
     renderPlatformOptions();
   }));
   renderPlatformOptions();
+}
+
+const fbAccount = () => state.accounts.find((a) => a.platform === 'facebook');
+function setSelected(id, on) {
+  on ? state.selected.add(id) : state.selected.delete(id);
+  const b = document.querySelector(`#compose-accounts .acc-opt[data-id="${CSS.escape(id)}"]`);
+  if (b) b.classList.toggle('on', on);
 }
 
 const sw = (id, checked) => `<label class="switch"><input type="checkbox" id="${id}"${checked ? ' checked' : ''}><i></i></label>`;
@@ -311,6 +323,10 @@ async function renderPlatformOptions() {
     const id = a.id, p = a.platform;
     let body = '';
     if (p === 'instagram') body = `
+      ${fbAccount()
+        ? `<div class="row"><span>לשתף גם לפייסבוק</span>${sw(`o-${id}-fbshare`)}</div>
+           <p class="fb-share-hint">עולה גם לעמוד הפייסבוק שלך כ-Reel, באותו זמן ועם אותו כיתוב</p>`
+        : `<div class="row"><span>לשתף גם לפייסבוק</span><button class="link small" data-connect-fb>לחיבור פייסבוק</button></div>`}
       <div class="row"><span>Trial Reel <small class="muted">(מוצג קודם ללא-עוקבים)</small></span>${sw(`o-${id}-trial`)}</div>
       <label class="field" data-show="o-${id}-trial" hidden><span>מתי להעביר לעוקבים?</span>
         <select id="o-${id}-grad"><option value="SS_PERFORMANCE">אוטומטית, אם הביצועים טובים</option><option value="MANUAL">ידנית, אני אחליט</option></select></label>
@@ -334,6 +350,17 @@ async function renderPlatformOptions() {
     </div>`;
   }).join('');
   restoreOptionValues(prev);
+  // The share switch always mirrors whether Facebook is picked
+  const fb = fbAccount();
+  box.querySelectorAll('[id$="-fbshare"]').forEach((t) => {
+    t.checked = !!fb && state.selected.has(fb.id);
+    t.addEventListener('change', () => {
+      localStorage.setItem(FB_SHARE_STORE, t.checked ? '1' : '0');
+      setSelected(fb.id, t.checked);
+      renderPlatformOptions();
+    });
+  });
+  box.querySelectorAll('[data-connect-fb]').forEach((b) => b.addEventListener('click', () => go('settings')));
   box.querySelectorAll('[data-show]').forEach((f) => {
     const t = document.getElementById(f.dataset.show);
     const upd = () => (f.hidden = !t.checked);
@@ -383,9 +410,52 @@ function setMedia(file) {
   $('#media-clear').hidden = !file;
   if (isVideo) $('#media-video').src = state.fileUrl; else $('#media-video').removeAttribute('src');
   if (file && !isVideo) $('#media-img').src = state.fileUrl;
+  resetCover(isVideo);
 }
 
-function buildPost(media) {
+/* Cover: a frame of the video, or a picture from the gallery */
+function resetCover(isVideo) {
+  if (state.cover.url) URL.revokeObjectURL(state.cover.url);
+  state.cover = { mode: 'frame', ms: 0, touched: false, file: null, url: null };
+  $('#cover-box').hidden = !isVideo;
+  $('#cover-input').value = '';
+  $('#cover-pick-label').textContent = 'בחירת תמונה';
+  showCoverMode('frame');
+  const v = $('#cover-video');
+  if (!isVideo) { v.removeAttribute('src'); return; }
+  v.src = state.fileUrl;
+  v.onloadedmetadata = () => {
+    $('#cover-range').max = Math.max(1, Math.floor(v.duration * 1000) - 50);
+    $('#cover-range').value = 0;
+    // iOS shows no frame until the video has been started once
+    v.play().then(() => { v.pause(); seekCover(0); }).catch(() => seekCover(0));
+  };
+}
+function seekCover(ms) {
+  const v = $('#cover-video');
+  v.currentTime = Math.max(0.05, ms / 1000);
+  const sec = Math.floor(ms / 1000);
+  $('#cover-time').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+function showCoverMode(mode) {
+  state.cover.mode = mode;
+  $$('#cover-seg button').forEach((b) => b.classList.toggle('on', b.dataset.cover === mode));
+  $('#cover-frame').hidden = mode !== 'frame';
+  $('#cover-image').hidden = mode !== 'image';
+  const useImg = mode === 'image' && state.cover.url;
+  $('#cover-video').hidden = !!useImg;
+  $('#cover-img').hidden = !useImg;
+  if (useImg) $('#cover-img').src = state.cover.url;
+}
+// What the post should say about the cover, once the picture (if any) is uploaded
+function coverChoice(coverUrl) {
+  if (state.cover.mode === 'image' && coverUrl) return { url: coverUrl };
+  if (state.cover.mode === 'frame' && state.cover.touched) return { ms: Math.round(state.cover.ms) };
+  return null;
+}
+
+function buildPost(media, coverUrl) {
+  const cover = media?.type === 'video' ? coverChoice(coverUrl) : null;
   const content = $('#caption').value.trim();
   const platforms = [...state.selected].map(accById).filter(Boolean).map((a) => {
     const id = a.id, o = {};
@@ -393,6 +463,8 @@ function buildPost(media) {
     if (a.platform === 'instagram') {
       if (optVal(`o-${id}-trial`)) o.trialParams = { graduationStrategy: optVal(`o-${id}-grad`) || 'SS_PERFORMANCE' };
       if (optVal(`o-${id}-fc`)) o.firstComment = optVal(`o-${id}-fc`);
+      if (cover?.url) o.thumbnailUrl = cover.url;
+      else if (cover) o.thumbOffset = cover.ms;
     }
     if (a.platform === 'tiktok') {
       o.privacyLevel = optVal(`o-${id}-privacy`) || 'PUBLIC_TO_EVERYONE';
@@ -403,6 +475,8 @@ function buildPost(media) {
       o.contentPreviewConfirmed = true;
       o.expressConsentGiven = true;
       o.commercialContentType = 'none';
+      if (cover?.url) o.thumbnailUrl = cover.url;
+      else if (cover) o.videoCoverTimestampMs = cover.ms;
     }
     if (a.platform === 'youtube') {
       const t = optVal(`o-${id}-title`) || (content.split('\n')[0] || 'סרטון חדש').slice(0, 100);
@@ -477,8 +551,13 @@ async function submitPost() {
       media = await uploadMedia(state.file, (f) => { sheetBar(f * 0.85); $('#steps li[data-i="0"]').textContent = `מעלה את הקובץ ${Math.round(f * 100)}%`; if (f >= 1) sheetStep(1); });
       s = 2;
     }
+    let coverUrl = null;
+    if (media?.type === 'video' && state.cover.mode === 'image' && state.cover.file) {
+      $('#steps li[data-i="1"]').textContent = 'מעלה את הקאבר';
+      coverUrl = (await uploadMedia(state.cover.file, () => {})).url;
+    }
     sheetStep(s); sheetBar(0.9);
-    const post = await api('/posts', { method: 'POST', idem: true, body: buildPost(media) });
+    const post = await api('/posts', { method: 'POST', idem: true, body: buildPost(media, coverUrl) });
     s++;
     let final = post;
     if (state.when === 'now') {
@@ -861,6 +940,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }));
   $('#submit').addEventListener('click', submitPost);
+  $('#cover-range').addEventListener('input', (e) => { state.cover.ms = +e.target.value; state.cover.touched = true; seekCover(state.cover.ms); });
+  $$('#cover-seg button').forEach((b) => b.addEventListener('click', () => showCoverMode(b.dataset.cover)));
+  $('#cover-input').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (state.cover.url) URL.revokeObjectURL(state.cover.url);
+    state.cover.file = f; state.cover.url = URL.createObjectURL(f);
+    $('#cover-pick-label').textContent = 'החלפת תמונה';
+    showCoverMode('image');
+  });
   $('#sheet-close').addEventListener('click', () => { $('#sheet').hidden = true; if (!$('#screen-compose').hidden && !state.file) go('calendar'); });
 
   $('#cal-prev').addEventListener('click', () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() - 1, 1); renderCalendar(); });
